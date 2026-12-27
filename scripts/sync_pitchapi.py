@@ -17,7 +17,7 @@ LEAGUES = {
 HEADERS = {"X-API-KEY": KEY, "Accept": "application/json", "User-Agent": "FutLab/1.0"}
 TODAY = datetime.datetime.now(datetime.timezone.utc)
 CUTOFF = TODAY - datetime.timedelta(days=240)
-MAX_ENRICH = 25
+MAX_ENRICH = 50
 MAX_LINEUPS = 20
 DELAY = 0.35
 CACHE_PATH = Path("pitchapi-data.json")
