@@ -74,6 +74,11 @@ function statsModel(match,p){
   rawH=clamp(rawH*(1+restShift),.15,4.2);
   rawA=clamp(rawA*(1-restShift),.15,4.2);
  }
+ if(finite(h.formPointsWeighted)&&finite(a.formPointsWeighted)){
+  const formShift=clamp((h.formPointsWeighted-a.formPointsWeighted)*.006,-.018,.018);
+  rawH=clamp(rawH*(1+formShift),.15,4.2);
+  rawA=clamp(rawA*(1-formShift),.15,4.2);
+ }
  const sample=Math.min(h.xgMatches||0,a.xgMatches||0);
  const venueFactor=(hVenue&&aVenue)?1:.78;
  const weight=clamp(.28*Math.min(sample/8,1)*venueFactor,.08,.28);
