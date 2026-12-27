@@ -31,7 +31,7 @@ def api(path, params=None, optional=False):
     if params:
         url += "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers=HEADERS)
-    for attempt in range(5):
+    for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=35) as response:
                 payload = json.loads(response.read())
@@ -40,17 +40,24 @@ def api(path, params=None, optional=False):
                 time.sleep(DELAY)
                 return payload["data"]
         except urllib.error.HTTPError as exc:
-            if optional and exc.code in (404, 422):
-                return None
-            if exc.code == 429 or 500 <= exc.code < 600:
-                wait = int(exc.headers.get("Retry-After", "20"))
-                time.sleep(max(wait, 10) * (attempt + 1))
-                continue
-            if optional and exc.code in (400, 403):
+            if optional and exc.code in (404, 422, 400, 403):
+                time.sleep(DELAY)
                 print(f"Endpoint opcional indisponível: {path} HTTP {exc.code}")
                 return None
+            if exc.code == 429:
+                try:
+                    wait = int(exc.headers.get("Retry-After", "20"))
+                except (TypeError, ValueError):
+                    wait = 20
+                if wait > 120:
+                    raise RuntimeError(f"PitchAPI {path}: limite/quota indica espera de {wait}s; sincronização interrompida para tentar no próximo ciclo.") from exc
+                time.sleep(max(wait, 10))
+                continue
+            if 500 <= exc.code < 600:
+                time.sleep(min(30, 5 * (attempt + 1)))
+                continue
             raise RuntimeError(f"PitchAPI {path}: HTTP {exc.code}") from exc
-    raise RuntimeError(f"PitchAPI {path}: excedeu tentativas")
+    raise RuntimeError(f"PitchAPI {path}: excedeu 3 tentativas; será tentado no próximo ciclo")
 
 def unwrap_list(obj, key):
     if isinstance(obj, list):
