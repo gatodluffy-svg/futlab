@@ -6,7 +6,8 @@
  "casa pia ac":"casa pia","casa pia":"casa pia",
  "estrela da amadora":"estrela amadora","estrela amadora":"estrela amadora",
  "vitoria guimaraes":"vitoria","vitoria sc":"vitoria","vitoria":"vitoria",
- "estoril praia":"estoril","estoril":"estoril"
+ "estoril praia":"estoril","estoril":"estoril",
+ "1 union berlin":"union berlin","1 fsv mainz 05":"mainz 05","ac milan":"milan","ac monza":"monza","acf fiorentina":"fiorentina","aj auxerre":"auxerre","as monaco":"monaco","as roma":"roma","academico de viseu":"academico viseu","angers sco":"angers","atalanta bc":"atalanta","bayer 04 leverkusen":"bayer leverkusen","bologna 1909":"bologna","ca osasuna":"osasuna","cd nacional":"nacional","cd santa clara":"santa clara","cs maritimo":"maritimo","cagliari calcio":"cagliari","atletico de madrid":"atletico madrid","como 1907":"como","es troyes ac":"troyes","internazionale milano":"inter","frosinone calcio":"frosinone","gd estoril praia":"estoril","genoa cfc":"genoa","le havre ac":"le havre","levante ud":"levante","lille osc":"lille","ogc nice":"nice","olympique lyonnais":"lyon","olympique de marseille":"marseille","parma calcio 1913":"parma","rc celta de vigo":"celta vigo","rc deportivo la coruna":"deportivo a coruna","rc strasbourg alsace":"strasbourg","rcd espanyol de barcelona":"espanyol","racing de lens":"lens","rayo vallecano de madrid":"rayo vallecano","real betis balompie":"real betis","real racing de santander":"racing santander","real sociedad de futbol":"real sociedad","paderborn 07":"paderborn","ss lazio":"lazio","ssc napoli":"napoli","sv 07 elversberg":"elversberg","sv werder bremen":"werder bremen","stade brestois 29":"brest","stade rennais 1901":"rennes","tsg 1899 hoffenheim":"hoffenheim","us lecce":"lecce","us sassuolo calcio":"sassuolo","udinese calcio":"udinese","vitoria":"vitoria","vitoria de guimaraes":"vitoria"
 };
 const norm=s=>{
  const raw=String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()
@@ -34,6 +35,7 @@ const norm=s=>{
     return starters.length+" titulares, "+withData.length+" com dados individuais recentes; suplentes com histórico "+benchWithData+"/"+subs.length+". Principais contribuintes: "+impact+".";
   };
   function render(){
+    const backtest=window.FutLabBacktest||null;
     document.querySelectorAll(".card.match.show-bets").forEach(card=>{
       if(card.querySelector(".pitch-xg-panel")) return;
       const lines=[...card.querySelectorAll(".team-line")];
