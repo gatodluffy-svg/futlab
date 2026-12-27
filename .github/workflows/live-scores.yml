@@ -1,9 +1,18 @@
 name: FutLab live scores
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/sync_live_scores.py"
+      - "scripts/live_utils.py"
+      - "scripts/api_quota.py"
+      - "scripts/merge_live_publish.py"
+      - ".github/workflows/live-scores.yml"
   schedule:
-    # De 15 em 15 min; só há pedidos à API quando há jogos, com teto de 48 por dia.
-    - cron: "7,22,37,52 * * * *"
+    # GitHub Actions não permite intervalos inferiores a 5 minutos.
+    - cron: "*/5 * * * *"
 permissions:
   contents: write
 concurrency:
@@ -13,6 +22,7 @@ jobs:
   live:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Fetch live scores and events
@@ -23,7 +33,7 @@ jobs:
         env:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
         run: |
-          python3 -m py_compile scripts/sync_live_scores.py
+          python3 -m py_compile scripts/sync_live_scores.py scripts/live_utils.py scripts/api_quota.py scripts/merge_live_publish.py
           python3 - <<'PY'
           import json, os
           d=json.load(open("data.json",encoding="utf-8"))
