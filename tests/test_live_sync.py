@@ -3,8 +3,22 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts.live_utils import mark_missing_live_matches
+from scripts.live_utils import mark_missing_live_matches, store_fixture_stats
 from merge_live import merge_live_data
+
+
+class FixtureStatsCacheTests(unittest.TestCase):
+    def test_successful_refresh_returns_the_new_timestamp_and_data(self):
+        cache = {"fixtureStats": {"101": {
+            "attemptedAt": "2026-12-27T16:00:00+00:00",
+            "fetchedAt": "2026-12-27T16:00:00+00:00",
+            "data": [{"corners": 1}],
+        }}}
+        fetched_at = "2026-12-27T17:06:03+00:00"
+        record = store_fixture_stats(cache, 101, [{"corners": 4}], fetched_at)
+        self.assertEqual(record["fetchedAt"], fetched_at)
+        self.assertEqual(cache["fixtureStats"]["101"]["fetchedAt"], fetched_at)
+        self.assertEqual(record["data"], [{"corners": 4}])
 
 
 class LiveStateTests(unittest.TestCase):
