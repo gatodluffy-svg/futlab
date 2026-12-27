@@ -8,6 +8,7 @@
   const style = el("style");
   style.textContent = ".onze{margin-top:10px;padding-top:10px;border-top:1px solid rgba(127,127,127,.25);font-size:13px;line-height:1.45}" +
     ".onze strong{display:block}.onze p{margin:6px 0 0}.onze summary{cursor:pointer;padding:10px 0}.onze .aviso{color:#a15c00;font-weight:600}" +
+    ".onze-hist{display:block;font-size:12px;opacity:.75;margin-top:2px}";
   document.head.appendChild(style);
 
   function market(label, home, away) {
