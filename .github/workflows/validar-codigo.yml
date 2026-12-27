@@ -8,6 +8,7 @@ on:
       - 'sw.js'
       - 'freshness.js'
       - 'scripts/*.py'
+      - 'tests/*.js'
       - 'data.json'
       - 'pitchapi-data.json'
       - 'lineups.json'
@@ -36,5 +37,6 @@ jobs:
           node --check pitchapi.js
           node --check sw.js
           node --check freshness.js
+          node tests/top3.test.js
           python3 scripts/validate_frontend.py
           python3 scripts/validate_data.py
