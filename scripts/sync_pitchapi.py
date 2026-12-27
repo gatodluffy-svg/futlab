@@ -397,6 +397,14 @@ for rec in records.values():
                      "xgot":metric("FirstHalf","expected_goals_on_target","away"),
                      "shots":metric("FirstHalf","total_shots","away")}
     }
+    second_half = {
+        home["id"]: {"xg":metric("SecondHalf","expected_goals","home"),
+                     "xgot":metric("SecondHalf","expected_goals_on_target","home"),
+                     "shots":metric("SecondHalf","total_shots","home")},
+        away["id"]: {"xg":metric("SecondHalf","expected_goals","away"),
+                     "xgot":metric("SecondHalf","expected_goals_on_target","away"),
+                     "shots":metric("SecondHalf","total_shots","away")}
+    }
     advanced_data = (rec.get("details") or {}).get("advanced") or {}
     advanced_by_id = {
         (x.get("team") or {}).get("id"): x
@@ -445,6 +453,8 @@ for rec in records.values():
             "xgotAgainst":o["xgot"] if o["xgot_n"] else all_stats[opp["id"]]["xgot"],
             "xgFirstHalfFor":first_half[team["id"]]["xg"],
             "xgFirstHalfAgainst":first_half[opp["id"]]["xg"],
+            "xgSecondHalfFor":second_half[team["id"]]["xg"],
+            "xgSecondHalfAgainst":second_half[opp["id"]]["xg"],
             "xgotFirstHalfFor":first_half[team["id"]]["xgot"],
             "shotsFirstHalfFor":first_half[team["id"]]["shots"],
             "possession": territory.get("possession_pct") if isinstance(territory.get("possession_pct"), (int,float)) else metric("All","BallPossesion",side),
@@ -739,6 +749,33 @@ for tid, obj in team_games.items():
                  "goalsAgainst":average(away_games,"goalsAgainst")},
         "sample": games
     }
+
+# Momentum: valores positivos favorecem a equipa da casa e negativos a visitante.
+momentum_by_team = {}
+for rec in records.values():
+    if str(rec.get("status","")).lower() not in ("finished","ft","full_time"):
+        continue
+    points = ((rec.get("details") or {}).get("momentum") or {}).get("points",[])
+    if not isinstance(points,list) or not points:
+        continue
+    home = rec.get("home_team") or {}
+    away = rec.get("away_team") or {}
+    home_id, away_id = home.get("id"), away.get("id")
+    if not home_id or not away_id:
+        continue
+    values = [float(p["value"]) for p in points if isinstance(p,dict) and isinstance(p.get("value"),(int,float))]
+    total = sum(abs(v) for v in values)
+    if total <= 0:
+        continue
+    home_share = 100*sum(max(v,0) for v in values)/total
+    away_share = 100-home_share
+    for tid, share in ((home_id,home_share),(away_id,away_share)):
+        bucket = momentum_by_team.setdefault(tid,[])
+        bucket.append(share)
+for tid, values in momentum_by_team.items():
+    if tid in teams:
+        teams[tid]["momentumMatches"] = len(values)
+        teams[tid]["momentumControlPct"] = round(sum(values)/len(values),2)
 
 # Pass network e heatmaps: estrutura de circulação e zonas de ação, sem inferir
 # automaticamente que centralização significa qualidade ou domínio.
