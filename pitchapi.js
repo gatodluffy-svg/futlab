@@ -88,7 +88,7 @@ const norm=s=>{
           setplay.textContent="xG total "+fmt(t.xgFor)+" · npxG (sem penáltis) "+fmt(t.npxgForRecent)+" · xG de bola parada "+fmt(t.xgSetPlay)+" · xG concedido em bolas paradas "+fmt(t.xgAgainstSetPlay)+" · xG de jogo corrido "+fmt(t.xgOpenPlay);
           const style=document.createElement("small");
           const styleName=(t.passesPerSequence>=4.2&&t.directSpeed<2)?"construção mais apoiada":(t.directSpeed>=2.1||t.directAttacks>=4)?"tendência mais vertical/direta":"estilo misto ou sem amostra suficiente";
-          style.textContent="Indicadores táticos: "+styleName+" · passes por sequência "+fmt(t.passesPerSequence)+" · velocidade direta "+fmt(t.directSpeed)+" · duração das sequências "+fmt(t.sequenceTime)+" s · posição média das ações "+fmt(t.avgActionX)+" m";
+          style.textContent="Indicadores táticos: "+styleName+" · passes por sequência "+fmt(t.passesPerSequence)+" · velocidade direta "+fmt(t.directSpeed)+" · duração das sequências "+fmt(t.sequenceTime)+" s · posição média das ações "+fmt(t.avgActionX)+" m · rede de passes: centralização "+fmt(t.passNetworkCentralization)+" ("+(t.passNetworkMatches||0)+" jogos), principal ligação "+(t.passNetworkHub||"—")+" · heatmap: "+fmt(t.heatmapAttackingThirdPct)+"% de ações no último terço ("+(t.heatmapMatches||0)+" jogos).";
           const impact=document.createElement("small");
           impact.textContent="Criação e pressão: xT "+fmt(t.xtTotal)+" · VAEP "+fmt(t.vaepTotal)+" · xAG "+fmt(t.xag)+" · ações que criam remates "+fmt(t.sca)+"/jogo · conduções progressivas "+fmt(t.progressiveCarries)+"/jogo · perdas recuperadas alto no campo "+fmt(t.highTurnovers)+"/jogo · recuperações em 5 s "+fmt(t.counterpressRegains5s)+"/jogo · tempo médio de recuperação "+fmt(t.ballRecoveryTime)+" s.";
           const physical=document.createElement("small");
@@ -151,7 +151,7 @@ const norm=s=>{
         };
         const has=(v)=>v!==null&&v!==undefined&&Number.isFinite(Number(v));
         const teamCoverage=t=>{
-          if(!t)return {coverage:0,robustness:0,available:0,total:24,xg:0};
+          if(!t)return {coverage:0,robustness:0,available:0,total:26,xg:0};
           const checks=[
             (t.matches||0)>=3,
             has(t.goalsFor)&&has(t.goalsAgainst),
@@ -176,7 +176,9 @@ const norm=s=>{
             has(t.distanceCoveredKm)&&has(t.sprints),
             has(t.bigChances)&&has(t.touchesOppBox),
             has(t.npxgForRecent)&&has(t.npxgAgainstRecent),
-            has(t.progressivePassDistance)&&has(t.passes)
+            has(t.progressivePassDistance)&&has(t.passes),
+            (t.passNetworkMatches||0)>=2&&has(t.passNetworkCentralization),
+            (t.heatmapMatches||0)>=2&&has(t.heatmapAttackingThirdPct)
           ];
           const available=checks.filter(Boolean).length;
           const coverage=available/checks.length*100;
@@ -203,8 +205,10 @@ const norm=s=>{
             5*(has(t.distanceCoveredKm)&&has(t.sprints)?1:0)+
             5*(has(t.bigChances)&&has(t.touchesOppBox)?1:0)+
             5*(has(t.npxgForRecent)&&has(t.npxgAgainstRecent)?1:0)+
-            5*(has(t.progressivePassDistance)&&has(t.passes)?1:0);
-          const robustness=robustnessRaw/175*100;
+            5*(has(t.progressivePassDistance)&&has(t.passes)?1:0)+
+            5*((t.passNetworkMatches||0)>=2&&has(t.passNetworkCentralization)?1:0)+
+            5*((t.heatmapMatches||0)>=2&&has(t.heatmapAttackingThirdPct)?1:0);
+          const robustness=robustnessRaw/185*100;
           return {coverage,robustness,available,total:checks.length,xg:t.xgMatches||0};
         };
         const hc=teamCoverage(a),ac=teamCoverage(b);
