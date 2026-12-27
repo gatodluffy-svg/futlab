@@ -3,6 +3,7 @@
     .replace(/\b(football club|soccer club|fc|afc|cf|sc|club)\b/g," ")
     .replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
   let byName={};
+  const fmt=v=>Number.isFinite(Number(v))?Number(v).toFixed(2):"—";
   function render(){
     document.querySelectorAll(".card.match").forEach(card=>{
       if(card.querySelector(".pitch-xg-panel")) return;
@@ -14,7 +15,7 @@
       const panel=document.createElement("section");
       panel.className="pitch-xg-panel";
       const title=document.createElement("strong");
-      title.textContent="Dados avançados · PitchAPI";
+      title.textContent="Contexto estatístico · PitchAPI";
       panel.appendChild(title);
       const grid=document.createElement("div");
       grid.className="pitch-xg-grid";
@@ -25,12 +26,21 @@
         item.appendChild(heading);
         if(t){
           const p=document.createElement("span");
-          p.textContent="xG "+Number(t.xgFor).toFixed(2)+" · xG sofrido "+Number(t.xgAgainst).toFixed(2);
+          p.textContent="Forma (últimos jogos): "+(t.form||"sem dados")+" · "+t.wins+"V "+t.draws+"E "+t.losses+"D";
           const q=document.createElement("small");
-          q.textContent="Média dos últimos "+t.matches+" jogos · "+Number(t.shotsFor).toFixed(1)+" remates/jogo";
-          item.append(p,q);
+          q.textContent="xG "+fmt(t.xgFor)+" · xG sofrido "+fmt(t.xgAgainst)+" · golos "+fmt(t.goalsFor)+"/"+fmt(t.goalsAgainst);
+          const r=document.createElement("small");
+          r.textContent="Remates "+fmt(t.shotsFor)+"/jogo · xGOT "+fmt(t.xgotFor)+" · amostra "+t.matches+" jogos";
+          const venue=document.createElement("small");
+          const split=t.home?.matches?"Casa":"";
+          const away=t.away?.matches?"Fora":"";
+          venue.textContent=[
+            split?("Casa: xG "+fmt(t.home.xgFor)+" / xGA "+fmt(t.home.xgAgainst)):"",
+            away?("Fora: xG "+fmt(t.away.xgFor)+" / xGA "+fmt(t.away.xgAgainst)):""
+          ].filter(Boolean).join(" · ")||"Sem divisão casa/fora suficiente";
+          item.append(p,q,r,venue);
         } else {
-          const p=document.createElement("small"); p.textContent="Sem amostra xG suficiente";
+          const p=document.createElement("small"); p.textContent="Sem amostra avançada disponível";
           item.appendChild(p);
         }
         grid.appendChild(item);
@@ -38,7 +48,7 @@
       panel.appendChild(grid);
       const disclaimer=document.createElement("small");
       disclaimer.className="pitch-xg-note";
-      disclaimer.textContent="Estatísticas históricas; não são uma garantia nem uma previsão isolada.";
+      disclaimer.textContent="Forma e métricas históricas. V = vitória, E = empate, D = derrota. xG mede qualidade das ocasiões; xGA, a qualidade concedida. Dados em falta não são tratados como zero.";
       panel.appendChild(disclaimer);
       const target=card.querySelector(".top3bets")||card.querySelector("footer")||card;
       target.insertAdjacentElement("afterend",panel);
@@ -47,6 +57,7 @@
   fetch("pitchapi-data.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(data=>{
     if(!data||!data.teams) return;
     Object.values(data.teams).forEach(t=>{if(t.name) byName[norm(t.name)]=t;});
+    window.FutLabTeamStats=byName;
     render();
     const root=document.getElementById("root");
     if(root) new MutationObserver(render).observe(root,{childList:true,subtree:true});
