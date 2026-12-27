@@ -131,7 +131,7 @@ upcoming.sort(key=lambda x:x[0])
 elo = {}
 elo_before = {}
 last_played = {}
-for _, fixture in sorted(fixtures.values(), key=lambda m: parse_dt(m) or TODAY):
+for fixture in sorted(fixtures.values(), key=lambda m: parse_dt(m) or TODAY):
     home = fixture.get("home_team") or {}
     away = fixture.get("away_team") or {}
     hid, aid = home.get("id"), away.get("id")
@@ -287,7 +287,7 @@ for rec in records.values():
             "xgFor":v["xg"] if v["xg_n"] else None,
             "xgAgainst":o["xg"] if o["xg_n"] else None,
             "shotsFor":v["shots"] if has_shot_feed else None,
-            "shotsAgainst":v["shots"] if has_shot_feed else None,
+            "shotsAgainst":o["shots"] if has_shot_feed else None,
             "xgotFor":v["xgot"] if v["xgot_n"] else None,
             "xgotAgainst":o["xgot"] if o["xgot_n"] else None,
             "xgFirstHalfFor":first_half[team["id"]]["xg"],
