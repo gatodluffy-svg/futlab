@@ -18,7 +18,27 @@ req=urllib.request.Request("https://v3.football.api-sports.io/fixtures?live=all"
 opener=urllib.request.build_opener(urllib.request.ProxyHandler({"https":PROXY}))
 with opener.open(req,timeout=30) as r: api=json.loads(r.read().decode("utf-8"))
 if api.get("errors"): raise SystemExit("API live error: "+str(api["errors"])[:200])
-rows=api.get("response") or []; updated=0\n# Estatísticas por fixture live (1 pedido por jogo; respeitar limite da API).\ndef fixture_stats(fid):\n req=urllib.request.Request("https://v3.football.api-sports.io/fixtures/statistics?fixture="+str(fid),headers={"x-apisports-key":KEY,"Accept":"application/json","User-Agent":"FutLab/1.0"})\n with opener.open(req,timeout=20) as r: data=json.loads(r.read().decode("utf-8"))\n result=[]\n for teamrow in data.get("response") or []:\n  team=(teamrow.get("team") or {}).get("name"); vals={}\n  for item in teamrow.get("statistics") or []:\n   key=str(item.get("type") or "").lower(); val=item.get("value")\n   if isinstance(val,str) and val.endswith("%"): val=val[:-1]\n   try: val=float(val) if val is not None else None\n   except: val=None\n   if "corner" in key: vals["corners"]=val\n   elif "total shots" in key: vals["shotsTotal"]=val\n   elif "shots on goal" in key: vals["shotsOnTarget"]=val\n   elif "possession" in key: vals["possession"]=val\n   elif "yellow cards" in key: vals["yellowCards"]=val\n   elif "red cards" in key: vals["redCards"]=val\n  result.append({"team":team,**vals})\n return result
+rows=api.get("response") or []; updated=0
+# Estatísticas por fixture live (1 pedido por jogo; respeitar limite da API).
+def fixture_stats(fid):
+ req=urllib.request.Request("https://v3.football.api-sports.io/fixtures/statistics?fixture="+str(fid),headers={"x-apisports-key":KEY,"Accept":"application/json","User-Agent":"FutLab/1.0"})
+ with opener.open(req,timeout=20) as r: data=json.loads(r.read().decode("utf-8"))
+ result=[]
+ for teamrow in data.get("response") or []:
+  team=(teamrow.get("team") or {}).get("name"); vals={}
+  for item in teamrow.get("statistics") or []:
+   key=str(item.get("type") or "").lower(); val=item.get("value")
+   if isinstance(val,str) and val.endswith("%"): val=val[:-1]
+   try: val=float(val) if val is not None else None
+   except: val=None
+   if "corner" in key: vals["corners"]=val
+   elif "total shots" in key: vals["shotsTotal"]=val
+   elif "shots on goal" in key: vals["shotsOnTarget"]=val
+   elif "possession" in key: vals["possession"]=val
+   elif "yellow cards" in key: vals["yellowCards"]=val
+   elif "red cards" in key: vals["redCards"]=val
+  result.append({"team":team,**vals})
+ return result
 for row in rows:
  teams=row.get("teams") or {}; h=teams.get("home") or {}; a=teams.get("away") or {}; fx=row.get("fixture") or {}
  score=row.get("goals") or {}; status=fx.get("status") or {}; kickoff=dt(fx.get("date"))
@@ -27,7 +47,9 @@ for row in rows:
   if norm(m.get("home"))!=norm(h.get("name")) or norm(m.get("away"))!=norm(a.get("name")): continue
   md=dt(m.get("date"))
   if kickoff and md and abs((kickoff-md).total_seconds())>21600: continue
-  try: live_stats=fixture_stats(fx.get("id"))\n  except Exception as exc: live_stats=[]; print("Live stats unavailable for fixture",fx.get("id"),str(exc)[:120])\n  m["live"]={"stats":live_stats,"fixtureId":fx.get("id"),"status":status.get("short"),"statusLong":status.get("long"),"elapsed":status.get("elapsed"),"extra":status.get("extra"),"updatedAt":datetime.datetime.now(datetime.timezone.utc).isoformat(),"homeScore":score.get("home"),"awayScore":score.get("away"),"events":events}
+  try: live_stats=fixture_stats(fx.get("id"))
+  except Exception as exc: live_stats=[]; print("Live stats unavailable for fixture",fx.get("id"),str(exc)[:120])
+  m["live"]={"stats":live_stats,"fixtureId":fx.get("id"),"status":status.get("short"),"statusLong":status.get("long"),"elapsed":status.get("elapsed"),"extra":status.get("extra"),"updatedAt":datetime.datetime.now(datetime.timezone.utc).isoformat(),"homeScore":score.get("home"),"awayScore":score.get("away"),"events":events}
   updated+=1; break
 p["liveUpdatedAt"]=datetime.datetime.now(datetime.timezone.utc).isoformat(); p["liveSource"]="API-Football"
 fd,tmp=tempfile.mkstemp(prefix="live-",suffix=".json",dir=".")
