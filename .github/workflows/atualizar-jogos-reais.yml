@@ -4,6 +4,8 @@ on:
     paths:
       - '.github/workflows/atualizar-jogos-reais.yml'
       - 'scripts/sync_pitchapi.py'
+      - 'scripts/sync_external_apis.py'
+      - 'scripts/api_quota.py'
       - 'scripts/backtest_pitchapi.py'
   workflow_dispatch:
   schedule:
