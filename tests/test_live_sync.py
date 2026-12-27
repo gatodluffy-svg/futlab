@@ -84,9 +84,9 @@ from scripts.api_quota import (
 class ApiQuotaTests(unittest.TestCase):
     def test_live_only_budget_has_clear_headroom(self):
         self.assertEqual(LIVE_FIXTURE_REQUESTS, 48)
-        self.assertEqual(LIVE_STATS_REQUESTS, 18)
-        self.assertEqual(MAX_DAILY_REQUESTS, 66)
-        self.assertEqual(REQUESTS_HEADROOM, 34)
+        self.assertEqual(LIVE_STATS_REQUESTS, 34)
+        self.assertEqual(MAX_DAILY_REQUESTS, 82)
+        self.assertEqual(REQUESTS_HEADROOM, 18)
         self.assertLessEqual(MAX_DAILY_REQUESTS, PROVIDER_DAILY_LIMIT)
 
 
@@ -122,5 +122,5 @@ class LiveMergeTests(unittest.TestCase):
         self.assertEqual(target["matches"][0]["live"]["homeScore"], 4)
 
 
-
-
+if __name__ == "__main__":
+    unittest.main()
