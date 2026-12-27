@@ -81,10 +81,12 @@ jobs:
                           if team.get("name") and team.get("crest"):
                               logos[team["name"]] = team["crest"]
                       score = (m.get("score") or {}).get("fullTime") or {}
+                      half = (m.get("score") or {}).get("halfTime") or {}
                       matches.append({
                           "id": str(m["id"]), "league": league, "date": m["utcDate"],
                           "home": hn, "away": an, "matchday": m.get("matchday"),
-                          "hg": score.get("home"), "ag": score.get("away")
+                          "hg": score.get("home"), "ag": score.get("away"),
+                          "hth": half.get("home"), "hta": half.get("away")
                       })
                       season_matches += 1
               if season_matches:
