@@ -668,6 +668,141 @@ for tid, obj in team_games.items():
         "sample": games
     }
 
+# Perfis individuais recentes. Só agrega métricas padronizadas da API e normaliza por 90 minutos.
+# Não interpreta ausência de estatística como zero nem assume titularidade.
+def numeric_stat(obj, aliases):
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            normalized = str(key).lower().replace("_","").replace(" ","")
+            if normalized in aliases:
+                if isinstance(value, (int,float)) and not isinstance(value, bool):
+                    return float(value)
+                if isinstance(value, dict):
+                    for child in ("total","value","count"):
+                        candidate = value.get(child)
+                        if isinstance(candidate,(int,float)) and not isinstance(candidate,bool):
+                            return float(candidate)
+        for value in obj.values():
+            found = numeric_stat(value, aliases)
+            if found is not None:
+                return found
+    elif isinstance(obj, list):
+        for value in obj:
+            found = numeric_stat(value, aliases)
+            if found is not None:
+                return found
+    return None
+
+player_acc = {}
+player_cutoff = TODAY - datetime.timedelta(days=PLAYER_LOOKBACK_DAYS)
+for rec in records.values():
+    if str(rec.get("status","")).lower() not in ("finished","ft","full_time"):
+        continue
+    match_date = parse_dt(rec.get("time_utc"))
+    if not match_date or match_date.date() < player_cutoff:
+        continue
+    details = rec.get("details") or {}
+    advanced_players = details.get("advancedPlayers") or {}
+    adv_rows = advanced_players.get("players", []) if isinstance(advanced_players,dict) else []
+    raw_players = details.get("players") or []
+    raw_by_id = {}
+    for row in raw_players if isinstance(raw_players,list) else []:
+        player = row.get("player") or {}
+        if player.get("id"):
+            raw_by_id[player["id"]] = row
+    goals_by_id = {}
+    for event in unwrap_list(details.get("events") or {}, "events"):
+        player = event.get("player") or {}
+        event_type = str(event.get("event_type") or event.get("type") or "").lower()
+        if player.get("id") and event_type in ("goal","goal_scored") and not event.get("is_own_goal"):
+            goals_by_id[player["id"]] = goals_by_id.get(player["id"],0) + 1
+    shots_by_id = {}
+    for period in unwrap_list(details.get("shots") or {}, "periods"):
+        for shot in period.get("shots", []):
+            player = shot.get("player") or {}
+            pid = player.get("id")
+            if not pid:
+                continue
+            bucket = shots_by_id.setdefault(pid,{"xg":0.0,"shots":0,"onTarget":0})
+            bucket["xg"] += float(shot.get("expected_goals") or 0)
+            bucket["shots"] += 1
+            if shot.get("is_on_target") is True:
+                bucket["onTarget"] += 1
+    for row in adv_rows if isinstance(adv_rows,list) else []:
+        player = row.get("player") or {}
+        pid = player.get("id")
+        if not pid:
+            continue
+        raw = raw_by_id.get(pid) or {}
+        raw_player = raw.get("player") or {}
+        raw_stats = raw.get("stats") or {}
+        minutes = row.get("minutes_played")
+        if not isinstance(minutes,(int,float)):
+            minutes = numeric_stat(raw_stats,{"minutes","minutesplayed","appearancesminutes"})
+        if not isinstance(minutes,(int,float)) or minutes <= 0:
+            continue
+        passing = row.get("passing") or {}
+        carrying = row.get("carrying") or {}
+        creation = row.get("creation") or {}
+        defending = row.get("defending") or {}
+        possession_value = row.get("possession_value") or {}
+        goalkeeping = row.get("goalkeeping") or {}
+        shot = shots_by_id.get(pid) or {}
+        metrics = {
+            "minutes":float(minutes),
+            "goals":goals_by_id.get(pid, numeric_stat(raw_stats,{"goals","goals_total"}) or 0),
+            "assists":numeric_stat(raw_stats,{"assists","goalassists"}) or 0,
+            "xg":shot.get("xg"),
+            "shots":shot.get("shots"),
+            "shotsOnTarget":shot.get("onTarget"),
+            "xag":creation.get("xag"),
+            "xgChain":creation.get("xg_chain"),
+            "xgBuildup":creation.get("xg_buildup"),
+            "sca":creation.get("sca"),
+            "gca":creation.get("gca"),
+            "keyPasses":passing.get("key_passes"),
+            "progressivePasses":passing.get("progressive_passes"),
+            "progressiveCarries":carrying.get("progressive_carries"),
+            "xt":possession_value.get("xt_total"),
+            "vaep":possession_value.get("vaep_total"),
+            "tackles":defending.get("tackles"),
+            "interceptions":defending.get("interceptions"),
+            "aerialsWon":defending.get("aerials_won"),
+            "duelsWon":defending.get("duels_won"),
+            "claims":goalkeeping.get("claims"),
+            "claimRate":goalkeeping.get("claim_rate"),
+            "sweeperActions":goalkeeping.get("sweeper_actions"),
+            "distributionAccuracy":goalkeeping.get("distribution_accuracy")
+        }
+        profile = player_acc.setdefault(pid, {
+            "id":pid,"name":player.get("name") or raw_player.get("name"),
+            "imageUrl":raw_player.get("image_url") or player.get("image_url"),
+            "positionId":raw_player.get("position_id") or player.get("position_id"),
+            "teamId":row.get("team_id"),"matches":0,"minutes":0.0,
+            "totals":{},"available":{}
+        })
+        profile["matches"] += 1
+        profile["minutes"] += float(minutes)
+        for key,value in metrics.items():
+            if key == "minutes" or not isinstance(value,(int,float)) or isinstance(value,bool):
+                continue
+            profile["totals"][key] = profile["totals"].get(key,0.0) + float(value)
+            profile["available"][key] = profile["available"].get(key,0) + 1
+
+player_profiles = {}
+for pid, profile in player_acc.items():
+    minutes = profile["minutes"]
+    totals = profile["totals"]
+    player_profiles[pid] = {
+        "id":pid,"name":profile["name"],"imageUrl":profile["imageUrl"],
+        "positionId":profile["positionId"],"teamId":profile["teamId"],
+        "matches":profile["matches"],"minutes":round(minutes),
+        "averageMinutes":round(minutes/profile["matches"],1) if profile["matches"] else None,
+        "statsMatches":profile["available"],
+        "per90":{key:round(value/minutes*90,3) for key,value in totals.items() if minutes>0},
+        "totals":{key:round(value,2) for key,value in totals.items()}
+    }
+
 # Classificação atual por competição, calculada apenas com resultados da época corrente.
 current_seasons = {
     LEAGUES[lid]: ((catalog_by_id[lid].get("seasons") or [])[-1])
