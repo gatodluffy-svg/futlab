@@ -2,7 +2,7 @@
 """Sync live scores from API-Sports with a persistent daily cache and quota cap."""
 import datetime, json, os, tempfile, urllib.request
 from pathlib import Path
-from live_utils import LEAGUE_IDS, in_match_window, mark_missing_live_matches, same_team, store_fixture_stats, with_calendar_names
+from live_utils import LEAGUE_IDS, in_match_window, mark_missing_live_matches, normalize_fixture_details, same_team, with_calendar_names
 from api_quota import LIVE_FIXTURE_REQUESTS, LIVE_STATS_REQUESTS, MAX_DAILY_REQUESTS, REQUESTS_HEADROOM
 from urllib.parse import urlencode
 
@@ -71,6 +71,12 @@ def fixture_stats(fixture_id):
         rows.append({"team": (team_row.get("team") or {}).get("name"), **values})
     return rows
 
+def fixture_details(fixture_id):
+    """One API-Sports fixture request includes events, lineups, team stats and player stats."""
+    rows = request_json("fixtures", {"id": fixture_id}, timeout=30)
+    return rows[0] if rows else {}
+
+
 if not KEY:
     print("Live sync skipped: APIFOOTBALL_KEY missing.")
     raise SystemExit(0)
@@ -93,6 +99,7 @@ cache.pop("keyHash", None)
 if cache.get("quotaDate") != TODAY:
     cache.update({"quotaDate": TODAY, "liveCalls": 0, "statsCalls": 0})
 cache.setdefault("fixtureStats", {})
+cache.setdefault("fixtureDetails", {})
 
 last_live_attempt = parse_dt(cache.get("liveAttemptedAt") or cache.get("liveFetchedAt"))
 live_fetched_this_run = False
@@ -153,29 +160,48 @@ for row in sorted(live_rows, key=stats_priority):
         if not kickoff or not match_dt or abs((kickoff-match_dt).total_seconds()) > 20*60:
             continue
         fixture_id = str(fixture.get("id") or "")
-        stats_cache = cache["fixtureStats"].get(fixture_id) or {}
-        stats_attempt = parse_dt(stats_cache.get("attemptedAt") or stats_cache.get("fetchedAt"))
-        stats = stats_cache.get("data") or []
-        should_refresh = not stats_attempt or (NOW-stats_attempt).total_seconds() >= STATS_TTL_SECONDS
+        details_cache = cache["fixtureDetails"].get(fixture_id) or {}
+        details_attempt = parse_dt(details_cache.get("attemptedAt") or details_cache.get("fetchedAt"))
+        normalized = details_cache.get("data") or {}
+        should_refresh = not details_attempt or (NOW-details_attempt).total_seconds() >= STATS_TTL_SECONDS
         if should_refresh and int(cache.get("statsCalls", 0)) < STATS_DAILY_LIMIT:
             cache["statsCalls"] = int(cache.get("statsCalls", 0)) + 1
-            stats_cache["attemptedAt"] = NOW.isoformat()
-            cache["fixtureStats"][fixture_id] = stats_cache
+            details_cache["attemptedAt"] = NOW.isoformat()
+            cache["fixtureDetails"][fixture_id] = details_cache
             try:
-                stats = fixture_stats(fixture_id)
-                stats_cache = store_fixture_stats(cache, fixture_id, stats, NOW.isoformat())
+                detail = fixture_details(fixture_id)
+                normalized = normalize_fixture_details(detail, match, home.get("name"), away.get("name"))
+                details_cache = {
+                    "attemptedAt": NOW.isoformat(),
+                    "fetchedAt": NOW.isoformat(),
+                    "data": normalized,
+                }
+                cache["fixtureDetails"][fixture_id] = details_cache
             except Exception as exc:
-                print("Estatísticas live falharam; cache usado:", str(exc)[:140])
-        # A app procura estatísticas e eventos pelo nome do calendário, não pelo da API-Sports.
+                print("Detalhes do jogo falharam; cache usado:", str(exc)[:140])
+
+        legacy_stats = (cache["fixtureStats"].get(fixture_id) or {}).get("data") or []
+        stats = normalized.get("stats") or legacy_stats
+        # Nomes das equipas na app devem coincidir exatamente com o calendário.
         stats = with_calendar_names(stats, match, home.get("name"), away.get("name"))
+        lineups = normalized.get("lineups") or match.get("lineups") or []
+        player_ratings = normalized.get("players") or match.get("playerRatings") or []
         match_events = with_calendar_names(events, match, home.get("name"), away.get("name"))
         match["live"] = {
-            "stats": stats, "statsUpdatedAt": stats_cache.get("fetchedAt"), "fixtureId": fixture.get("id"),
+            "stats": stats,
+            "statsUpdatedAt": details_cache.get("fetchedAt") or (match.get("live") or {}).get("statsUpdatedAt"),
+            "fixtureId": fixture.get("id"),
             "status": status.get("short"), "statusLong": status.get("long"),
             "elapsed": status.get("elapsed"), "extra": status.get("extra"),
             "updatedAt": cache.get("liveFetchedAt") or (match.get("live") or {}).get("updatedAt"),
-            "homeScore": score.get("home"), "awayScore": score.get("away"), "events": match_events
+            "homeScore": score.get("home"), "awayScore": score.get("away"), "events": match_events,
+            "lineups": lineups, "playerRatings": player_ratings
         }
+        if lineups:
+            match["lineups"] = lineups
+            match["lineupsUpdatedAt"] = details_cache.get("fetchedAt")
+        if player_ratings:
+            match["playerRatings"] = player_ratings
         updated += 1
         break
 
@@ -197,7 +223,7 @@ atomic_json(DATA_PATH, data)
 atomic_json(CACHE_PATH, cache)
 print(json.dumps({
     "liveFixturesReturned": len(live_rows), "matchesUpdated": updated, "matchesRetired": retired,
-    "liveRequestsToday": cache.get("liveCalls"), "statsRequestsToday": cache.get("statsCalls"),
+    "liveRequestsToday": cache.get("liveCalls"), "detailRequestsToday": cache.get("statsCalls"),
     "liveDailyCap": LIVE_DAILY_LIMIT, "statsDailyCap": STATS_DAILY_LIMIT,
     "combinedApiSportsDailyBudget": f"{MAX_DAILY_REQUESTS} (48 live + 34 stats; {REQUESTS_HEADROOM} de margem)"
 }, ensure_ascii=False))
