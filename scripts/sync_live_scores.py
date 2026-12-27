@@ -27,7 +27,6 @@ for row in rows:
   if norm(m.get("home"))!=norm(h.get("name")) or norm(m.get("away"))!=norm(a.get("name")): continue
   md=dt(m.get("date"))
   if kickoff and md and abs((kickoff-md).total_seconds())>21600: continue
-  m["hg"],m["ag"]=score.get("home"),score.get("away")
   m["live"]={"fixtureId":fx.get("id"),"status":status.get("short"),"statusLong":status.get("long"),"elapsed":status.get("elapsed"),"extra":status.get("extra"),"updatedAt":datetime.datetime.now(datetime.timezone.utc).isoformat(),"homeScore":score.get("home"),"awayScore":score.get("away"),"events":events}
   updated+=1; break
 p["liveUpdatedAt"]=datetime.datetime.now(datetime.timezone.utc).isoformat(); p["liveSource"]="API-Football"
