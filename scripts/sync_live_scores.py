@@ -155,13 +155,13 @@ for row in live_rows:
             "stats": stats, "fixtureId": fixture.get("id"),
             "status": status.get("short"), "statusLong": status.get("long"),
             "elapsed": status.get("elapsed"), "extra": status.get("extra"),
-            "updatedAt": NOW.isoformat(), "homeScore": score.get("home"),
+            "updatedAt": cache.get("liveFetchedAt") or NOW.isoformat(), "homeScore": score.get("home"),
             "awayScore": score.get("away"), "events": events
         }
         updated += 1
         break
 
-data["liveUpdatedAt"] = NOW.isoformat()
+data["liveUpdatedAt"] = cache.get("liveFetchedAt") or NOW.isoformat()
 data["liveSource"] = "API-Sports"
 atomic_json(DATA_PATH, data)
 atomic_json(CACHE_PATH, cache)
