@@ -15,6 +15,7 @@ on:
       - 'pitchapi-backtest.json'
       - 'pitchapi-baseline.json'
       - '.github/workflows/validar-codigo.yml'
+      - '.github/workflows/atualizar-jogos-reais.yml'
   pull_request:
     paths:
       - 'tests/*.js'
