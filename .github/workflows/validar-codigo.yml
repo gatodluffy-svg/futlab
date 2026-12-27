@@ -15,6 +15,7 @@ on:
       - 'pitchapi.js'
       - 'index.html'
       - 'sw.js'
+      - 'freshness.js'
       - 'scripts/*.py'
       - '.github/workflows/validar-codigo.yml'
 jobs:
