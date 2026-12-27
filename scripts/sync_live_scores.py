@@ -18,8 +18,8 @@ if not KEY:
 
 def norm(s):
     s=unicodedata.normalize("NFKD",str(s or "")); s="".join(c for c in s if not unicodedata.combining(c)).lower()
-    s=re.sub(r"\\b(football club|soccer club|fc|afc|cf|sc|club)\\b"," ",s)
-    return re.sub(r"\\s+"," ",re.sub(r"[^a-z0-9]+"," ",s)).strip()
+    s=re.sub(r"\b(football club|soccer club|fc|afc|cf|sc|club)\\b"," ",s)
+    return re.sub(r"\s+"," ",re.sub(r"[^a-z0-9]+"," ",s)).strip()
 
 def parse_dt(s):
     try:
