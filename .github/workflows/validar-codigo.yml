@@ -59,5 +59,6 @@ jobs:
           node --check onzes.js
           node --check freshness.js
           node tests/top3.test.js
+          node tests/freshness.test.js
           python3 scripts/validate_frontend.py
           python3 scripts/validate_data.py
