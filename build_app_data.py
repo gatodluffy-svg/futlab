@@ -20,6 +20,13 @@ mapped_upcoming = sum(
     1 for match in matches.values()
     if ((match.get("context") or {}).get("apiFootball") or {}).get("fixtureId")
 )
+api_contexts = [
+    (match.get("context") or {}).get("apiFootball") or {}
+    for match in matches.values()
+]
+odds_fixtures = sum(1 for item in api_contexts if "odds" in item)
+prediction_fixtures = sum(1 for item in api_contexts if "prediction" in item)
+injury_fixtures = sum(1 for item in api_contexts if "injuries" in item)
 app["providerStatus"] = {
     "apiFootball": {
         "fixturesStatus": api_status.get("fixturesStatus", "not_checked"),
@@ -29,6 +36,9 @@ app["providerStatus"] = {
         "callsToday": api_status.get("apiCallsToday", 0),
         "quotaDate": api_status.get("quotaDate"),
         "mappedUpcoming": mapped_upcoming,
+        "oddsFixtures": odds_fixtures,
+        "predictionFixtures": prediction_fixtures,
+        "injuryFixtures": injury_fixtures,
         "injuriesStatus": api_status.get("injuriesStatus", "not_checked"),
     },
     "openMeteo": {
