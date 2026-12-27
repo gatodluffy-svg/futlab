@@ -135,6 +135,8 @@ const norm=s=>{
         const doubtful=apiFootball.injuries.filter(x=>(x.player?.type||"").toLowerCase().includes("question"));
         const describe=x=>(x.player?.name||"Jogador")+" ("+(x.player?.reason||x.player?.type||"motivo não indicado")+")";
         absences.textContent=missing.length?"Ausências reportadas: "+missing.map(describe).join("; ")+". "+(doubtful.length?"Dúvidas: "+doubtful.map(describe).join("; "):""):"A API-Football não devolveu ausências registadas; isso não confirma que o plantel esteja completo.";
+      }else if(apiFootball.injuriesUnavailable){
+        absences.textContent="Lesões/castigos: "+apiFootball.injuriesUnavailable+".";
       }else{
         absences.textContent="Lesões/castigos: API-Football ainda não está ligada. Para ativar, adicionar o segredo APIFOOTBALL_KEY ao GitHub; nunca colocar a chave no site.";
       }
@@ -329,14 +331,14 @@ const norm=s=>{
       const oddsRow=document.createElement("small");
       oddsRow.textContent=oddsMarkets.length
         ?"Odds de mercado (referência externa, não entram automaticamente no modelo): "+oddsBooks.length+" casas · "+oddsMarkets.slice(0,4).map(m=>m.book+" — "+m.name+": "+m.values.slice(0,4).map(v=>v.value+" "+v.odd).join(", ")).join(" | ")
-        :"Odds pré-jogo: sem cotações devolvidas pela API-Football ou integração ainda não configurada.";
+        :apiFootball.oddsUnavailable?"Odds pré-jogo: "+apiFootball.oddsUnavailable+".":"Odds pré-jogo: sem cotações devolvidas pela API-Football ou integração ainda não configurada.";
       contextBody.appendChild(oddsRow);
       const predictionRows=apiFootball.prediction||[];
       const prediction=predictionRows[0]?.predictions;
       const predictionRow=document.createElement("small");
       predictionRow.textContent=prediction
         ?"Modelo independente API-Football (comparação, não combinado): "+(prediction.advice||"sem conselho textual")+"."
-        :"Previsão externa independente: indisponível.";
+        :apiFootball.predictionUnavailable?"Previsão externa: "+apiFootball.predictionUnavailable+".":"Previsão externa independente: indisponível.";
       contextBody.appendChild(predictionRow);
       const weather=fixture?.context?.weather;
       const weatherRow=document.createElement("small");
