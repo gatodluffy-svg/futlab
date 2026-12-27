@@ -206,9 +206,9 @@ for dt, m in finished:
             retry = (TODAY - datetime.datetime.fromisoformat(last.replace("Z","+00:00"))).total_seconds() > 86400
         except Exception:
             retry = True
-    if last and not retry:
+    if last and not retry and old.get("analysisVersion", 0) >= 2:
         continue
-    if all(old.get("details", {}).get(k) is not None for k in ("shots","stats","advanced","match","events")):
+    if old.get("analysisVersion", 0) >= 2 and all(old.get("details", {}).get(k) is not None for k in ("shots","stats","advanced","match","events")):
         continue
     if updated >= MAX_ENRICH:
         break
@@ -233,6 +233,7 @@ for dt, m in finished:
         "status": m.get("status"), "score_home": m.get("score_home"),
         "score_away": m.get("score_away"), "details": details,
         "context": old.get("context", {}),
+        "analysisVersion": 2,
         "lastFetched": TODAY.isoformat()
     }
     updated += 1
