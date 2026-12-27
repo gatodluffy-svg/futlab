@@ -35,7 +35,7 @@
           const q=document.createElement("small");
           q.textContent="xG "+fmt(t.xgFor)+" · xG sofrido "+fmt(t.xgAgainst)+" · golos "+fmt(t.goalsFor)+"/"+fmt(t.goalsAgainst);
           const r=document.createElement("small");
-          r.textContent="Remates "+fmt(t.shotsFor)+"/jogo · xGOT "+fmt(t.xgotFor)+" · amostra "+t.matches+" jogos";
+          r.textContent="Remates "+fmt(t.shotsFor)+"/jogo · xGOT "+fmt(t.xgotFor)+" · amostra xG "+(t.xgMatches||0)+" jogos";
           const venue=document.createElement("small");
           const split=t.home?.matches?"Casa":"";
           const away=t.away?.matches?"Fora":"";
@@ -82,7 +82,7 @@
         const describe=(name,t)=>{
           if(!t) return name+": sem amostra PitchAPI";
           const form=(t.form||"").split("").join(" · ") || "sem forma";
-          return name+": "+form+" ("+(t.wins??0)+"V "+(t.draws??0)+"E "+(t.losses??0)+"D), xG "+fmt(t.xgFor)+", xGA "+fmt(t.xgAgainst)+", "+t.matches+" jogos";
+          return name+": "+form+" ("+(t.wins??0)+"V "+(t.draws??0)+"E "+(t.losses??0)+"D), xG "+fmt(t.xgFor)+", xGA "+fmt(t.xgAgainst)+", "+(t.xgMatches||0)+" jogos com xG";
         };
         note.textContent="Análise combinada — "+describe(names[0],a)+"; "+describe(names[1],b)+". Quando existe amostra xG suficiente, o TOP 3 combina estes dados com o modelo principal, com ponderação limitada. Sem dados suficientes, mantém a estimativa base." ;
         top3.insertBefore(note,top3.querySelector(".top3-list")||top3.firstChild);
