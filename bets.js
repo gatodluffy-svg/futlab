@@ -171,7 +171,7 @@ function liveTop2(match){
 }
 function top3(match,p,remember=true){
  if(!match||!p||!Array.isArray(p.probs)||p.probs.length!==3)return [];
- if(match.live){const livePicks=liveTop2(match);if(livePicks&&livePicks.length)return livePicks;}
+ if(match.live)return liveTop2(match)||[];
  const raw=p.probs.map(Number);if(raw.some(v=>!Number.isFinite(v)||v<0))return [];const baseSum=raw.reduce((x,y)=>x+y,0);if(!(baseSum>0))return [];const base=raw.map(v=>v/baseSum*100);
  if(remember){g.__FutLabTop3Records=g.__FutLabTop3Records||{};g.__FutLabTop3Records[norm(match.home)+"|"+norm(match.away)]={match,p};}
  const model=statsModel(match,p),probs=model?model.probs:base;
