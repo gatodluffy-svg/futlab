@@ -1,88 +1,31 @@
-import json
 import unittest
 
+from datetime import datetime
+
 from scripts.sync_lineups import (
-    lineup_entry_from_cache, publication_due, quota_pause_active,
-    retain_history_for_window, signature, update_history, validate_pitchapi_cache,
+    lineup_entry_from_cache,
+    publication_due,
+    quota_pause_active,
+    signature,
+    validate_pitchapi_cache,
 )
 
 
-class LineupHistoryRetentionTests(unittest.TestCase):
-    def test_empty_window_preserves_previous_history(self):
-        history = {
-            "team-a": {"checked": "2026-12-27", "games": [{"id": "m1"}]},
-            "team-b": {"checked": "2026-12-27", "games": [{"id": "m2"}]},
-        }
-        self.assertEqual(retain_history_for_window(history, []), history)
-
-    def test_nonempty_window_keeps_only_teams_in_upcoming_fixtures(self):
-        history = {
-            "team-a": {"games": [{"id": "m1"}]},
-            "team-b": {"games": [{"id": "m2"}]},
-            "team-c": {"games": [{"id": "m3"}]},
-        }
-        fixtures = [
-            {"home_team": {"id": "team-a"}, "away_team": {"id": "team-b"}},
-        ]
-        self.assertEqual(
-            retain_history_for_window(history, fixtures),
-            {"team-a": history["team-a"], "team-b": history["team-b"]},
-        )
-
-    def test_missing_team_ids_are_ignored(self):
-        history = {"team-a": {"games": []}}
-        fixtures = [{"home_team": {}, "away_team": None}]
-        self.assertEqual(retain_history_for_window(history, fixtures), {})
-
-
-class LineupPublicationTests(unittest.TestCase):
-    def test_signature_includes_team_history_updates(self):
-        base = {
-            "matches": {"m1": {"checkedAt": "old", "home": {"confirmed": False}}},
-            "history": {"team-a": {"checked": "2026-12-27", "games": []}},
-        }
-        changed = {
-            "matches": {"m1": {"checkedAt": "new", "home": {"confirmed": False}}},
-            "history": {"team-a": {"checked": "2026-12-27", "games": [{"id": "m1"}]}},
-        }
-        self.assertNotEqual(signature(base), signature(changed))
-
-    def test_signature_ignores_volatile_fixture_checked_at(self):
-        base = {"matches": {"m1": {"checkedAt": "old", "home": {}}}, "history": {}}
-        changed = {"matches": {"m1": {"checkedAt": "new", "home": {}}}, "history": {}}
-        self.assertEqual(signature(base), signature(changed))
-
-    def test_heartbeat_alone_requires_publication(self):
-        self.assertTrue(publication_due(False, True))
-        self.assertFalse(publication_due(False, False))
-        self.assertTrue(publication_due(True, False))
-
-    def test_incomplete_pitchapi_cache_fails_closed(self):
-        with self.assertRaises(RuntimeError):
-            validate_pitchapi_cache({"matches": {}, "teams": {}, "playerProfiles": {}})
-
-    def test_complete_pitchapi_cache_is_accepted(self):
+class PitchApiCacheValidationTests(unittest.TestCase):
+    def test_core_cache_is_accepted_without_player_profiles(self):
         cache = {
             "matches": {str(i): {} for i in range(500)},
             "teams": {str(i): {} for i in range(100)},
-            "playerProfiles": {str(i): {} for i in range(1000)},
         }
         self.assertIs(validate_pitchapi_cache(cache), cache)
 
+    def test_incomplete_cache_is_rejected(self):
+        with self.assertRaises(RuntimeError):
+            validate_pitchapi_cache({"matches": {}, "teams": {}})
 
 
-class PitchApiQuotaLineupTests(unittest.TestCase):
-    def test_quota_pause_is_active_until_reset_timestamp(self):
-        cache = {"quotaPauseUntil": "2026-12-28T00:00:00+00:00"}
-        at = __import__("datetime").datetime.fromisoformat("2026-12-27T23:59:00+00:00")
-        self.assertTrue(quota_pause_active(cache, at))
-        after = __import__("datetime").datetime.fromisoformat("2026-12-28T00:01:00+00:00")
-        self.assertFalse(quota_pause_active(cache, after))
-
-    def test_invalid_quota_pause_timestamp_is_ignored(self):
-        self.assertFalse(quota_pause_active({"quotaPauseUntil": "not-a-date"}))
-
-    def test_cached_predicted_lineups_are_available_during_quota_pause(self):
+class UpcomingLineupCacheTests(unittest.TestCase):
+    def test_cached_predicted_and_confirmed_lineups_are_available(self):
         fixture = {
             "league": "Liga Portugal",
             "time_utc": "2026-12-28T18:00:00Z",
@@ -108,11 +51,43 @@ class PitchApiQuotaLineupTests(unittest.TestCase):
     def test_missing_cached_lineups_return_none(self):
         self.assertIsNone(lineup_entry_from_cache({"details": {}}))
 
-    def test_history_does_not_change_when_api_is_disallowed(self):
-        history = {"team": {"checked": "old", "games": [{"id": "m1"}]}}
-        snapshot = json.loads(json.dumps(history))
-        update_history(history, [{"league": "Liga Portugal", "home_team": {"id": "team"}}], allow_api=False)
-        self.assertEqual(history, snapshot)
+
+class LineupPublicationTests(unittest.TestCase):
+    def test_signature_ignores_only_volatile_checked_timestamp(self):
+        base = {"matches": {"m1": {
+            "checkedAt": "old",
+            "home": {"starters": [{"id": "p1"}]},
+            "away": {"starters": [{"id": "p2"}]},
+        }}}
+        refreshed = {"matches": {"m1": {
+            "checkedAt": "new",
+            "home": {"starters": [{"id": "p1"}]},
+            "away": {"starters": [{"id": "p2"}]},
+        }}}
+        changed_lineup = {"matches": {"m1": {
+            "checkedAt": "new",
+            "home": {"starters": [{"id": "p3"}]},
+            "away": {"starters": [{"id": "p2"}]},
+        }}}
+        self.assertEqual(signature(base), signature(refreshed))
+        self.assertNotEqual(signature(base), signature(changed_lineup))
+
+    def test_heartbeat_alone_requires_publication(self):
+        self.assertTrue(publication_due(False, True))
+        self.assertFalse(publication_due(False, False))
+        self.assertTrue(publication_due(True, False))
+
+
+class PitchApiQuotaLineupTests(unittest.TestCase):
+    def test_quota_pause_is_active_until_reset_timestamp(self):
+        cache = {"quotaPauseUntil": "2026-12-28T00:00:00+00:00"}
+        before = datetime.fromisoformat("2026-12-27T23:59:00+00:00")
+        after = datetime.fromisoformat("2026-12-28T00:01:00+00:00")
+        self.assertTrue(quota_pause_active(cache, before))
+        self.assertFalse(quota_pause_active(cache, after))
+
+    def test_invalid_quota_pause_timestamp_is_ignored(self):
+        self.assertFalse(quota_pause_active({"quotaPauseUntil": "not-a-date"}))
 
 
 if __name__ == "__main__":
