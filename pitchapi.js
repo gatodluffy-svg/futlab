@@ -76,7 +76,7 @@ const norm=s=>{
           const first=document.createElement("small");
           first.textContent="1.ª parte: xG "+fmt(t.xgFirstHalfFor)+" / xGA "+fmt(t.xgFirstHalfAgainst)+" ("+(t.firstHalfMatches||0)+" jogos) · 2.ª parte: xG "+fmt(t.xgSecondHalfFor)+" / xGA "+fmt(t.xgSecondHalfAgainst)+" ("+(t.secondHalfMatches||0)+" jogos).";
           const momentum=document.createElement("small");
-          momentum.textContent="Controlo histórico do momentum (pressão acumulada): "+fmt(t.momentumControlPct)+"% da equipa em casa / "+fmt(100-t.momentumControlPct)+"% visitante · amostra "+(t.momentumMatches||0)+" jogos. Indicador descritivo, não previsão.";
+          momentum.textContent="Controlo histórico do momentum (pressão acumulada a favor da equipa): "+(t.momentumControlPct===null||t.momentumControlPct===undefined?"—":fmt(t.momentumControlPct)+"%")+" · amostra "+(t.momentumMatches||0)+" jogos. Indicador descritivo, não previsão.";
           const rest=document.createElement("small");
           const restDays=fixture?daysBetween(fixture.time_utc,t.lastPlayed):null;
           rest.textContent=restDays===null?"Descanso: indisponível":"Descanso observado: "+restDays.toFixed(1)+" dias · jogos nos últimos 14 dias: "+(t.gamesLast14Days??"—");
