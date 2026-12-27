@@ -1,0 +1,306 @@
+import json, os, time, datetime, urllib.request, urllib.parse, urllib.error, unicodedata, re, tempfile
+from pathlib import Path
+
+DATA_PATH = Path("pitchapi-data.json")
+API_FOOTBALL_KEY = os.environ.get("APIFOOTBALL_KEY", "").strip()
+API_FOOTBALL_BASE = "https://v3.football.api-sports.io"
+OPEN_METEO_GEO = "https://geocoding-api.open-meteo.com/v1/search"
+OPEN_METEO_FORECAST = "https://api.open-meteo.com/v1/forecast"
+NOW = datetime.datetime.now(datetime.timezone.utc)
+TODAY = NOW.date()
+LOOKAHEAD_DAYS = 7
+MAX_ODDS_AND_PREDICTIONS = 30
+LEAGUES = {
+    "Premier League": (39, "GB"),
+    "La Liga": (140, "ES"),
+    "Serie A": (135, "IT"),
+    "Bundesliga": (78, "DE"),
+    "Ligue 1": (61, "FR"),
+    "Liga Portugal": (94, "PT"),
+}
+ALIASES = {
+    "sporting clube de portugal": "sporting cp",
+    "sporting lisbon": "sporting cp",
+    "sporting cp": "sporting cp",
+    "sport lisboa e benfica": "benfica",
+    "sl benfica": "benfica",
+    "benfica": "benfica",
+    "sporting clube de braga": "braga",
+    "braga": "braga",
+    "vitoria guimaraes": "vitoria",
+    "vitoria sc": "vitoria",
+    "vitoria": "vitoria",
+    "estrela da amadora": "estrela amadora",
+    "estrela amadora": "estrela amadora",
+    "casa pia ac": "casa pia",
+    "casa pia": "casa pia",
+    "estoril praia": "estoril",
+    "estoril": "estoril",
+}
+
+def norm_name(value):
+    value = unicodedata.normalize("NFKD", str(value or ""))
+    value = "".join(c for c in value if not unicodedata.combining(c)).lower()
+    value = re.sub(r"\b(football club|soccer club|fc|afc|cf|sc|club)\b", " ", value)
+    value = re.sub(r"[^a-z0-9]+", " ", value).strip()
+    value = re.sub(r"\s+", " ", value)
+    return ALIASES.get(value, value)
+
+def parse_dt(value):
+    if isinstance(value, dict):
+        value = value.get("date") or value.get("time_utc")
+    if not value:
+        return None
+    try:
+        dt = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return dt.astimezone(datetime.timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+def get_json(url, headers=None, timeout=25):
+    req = urllib.request.Request(url, headers=headers or {"User-Agent": "FutLab/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+def api_football(endpoint, params):
+    if not API_FOOTBALL_KEY:
+        return None
+    url = API_FOOTBALL_BASE + "/" + endpoint.lstrip("/") + "?" + urllib.parse.urlencode(params)
+    headers = {"x-apisports-key": API_FOOTBALL_KEY, "Accept": "application/json", "User-Agent": "FutLab/1.0"}
+    for attempt in range(3):
+        try:
+            payload = get_json(url, headers=headers)
+            if payload.get("errors"):
+                print("API-Football devolveu erros em", endpoint, ":", str(payload["errors"])[:240])
+                return None
+            return payload.get("response") or []
+        except urllib.error.HTTPError as exc:
+            if exc.code == 429 or 500 <= exc.code < 600:
+                time.sleep(max(5, int(exc.headers.get("Retry-After", "10"))) * (attempt + 1))
+                continue
+            print("API-Football", endpoint, "HTTP", exc.code)
+            return None
+        except Exception as exc:
+            print("API-Football", endpoint, "falhou:", str(exc)[:180])
+            return None
+    return None
+
+def open_meteo(url, params):
+    try:
+        return get_json(url + "?" + urllib.parse.urlencode(params))
+    except Exception as exc:
+        print("Open-Meteo falhou:", str(exc)[:180])
+        return None
+
+def atomic_json(path, value):
+    fd, tmp = tempfile.mkstemp(prefix=path.stem + "-", suffix=".json", dir=".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(value, handle, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+def weather_label(code):
+    labels = {
+        0:"céu limpo",1:"maioritariamente limpo",2:"parcialmente nublado",3:"encoberto",
+        45:"nevoeiro",48:"nevoeiro com gelo",51:"chuvisco ligeiro",53:"chuvisco moderado",
+        55:"chuvisco intenso",56:"chuvisco gelado ligeiro",57:"chuvisco gelado intenso",
+        61:"chuva ligeira",63:"chuva moderada",65:"chuva intensa",66:"chuva gelada ligeira",
+        67:"chuva gelada intensa",71:"neve ligeira",73:"neve moderada",75:"neve intensa",
+        77:"grãos de neve",80:"aguaceiros ligeiros",81:"aguaceiros moderados",82:"aguaceiros fortes",
+        85:"aguaceiros de neve ligeiros",86:"aguaceiros de neve fortes",95:"trovoada",
+        96:"trovoada com granizo ligeiro",99:"trovoada com granizo forte"
+    }
+    try:
+        return labels.get(int(code), "condição meteorológica variável")
+    except (TypeError, ValueError):
+        return None
+
+if not DATA_PATH.exists():
+    raise SystemExit("pitchapi-data.json não existe.")
+data = json.loads(DATA_PATH.read_text(encoding="utf-8"))
+records = data.get("matches") or {}
+providers = data.setdefault("providers", {})
+api_cache = providers.setdefault("apiFootball", {})
+weather_cache = providers.setdefault("openMeteo", {})
+upcoming = []
+for mid, match in records.items():
+    if str(match.get("status", "")).lower() not in ("not_started", "scheduled", "upcoming"):
+        continue
+    dt = parse_dt(match.get("time_utc") or match.get("date"))
+    if dt and NOW <= dt <= NOW + datetime.timedelta(days=LOOKAHEAD_DAYS):
+        upcoming.append((dt, mid, match))
+upcoming.sort(key=lambda item: item[0])
+
+if not API_FOOTBALL_KEY:
+    print("APIFOOTBALL_KEY não configurada: lesões, odds e previsões externas ficam desativadas.")
+    print("A integração Open-Meteo também aguarda a cidade do estádio devolvida pelo fornecedor de fixtures.")
+    raise SystemExit(0)
+
+# 1) Fixtures API-Football: seis chamadas por dia, uma por competição, para
+# relacionar os IDs dos dois fornecedores sem assumir que os IDs coincidem.
+fixture_cache_date = api_cache.get("fixturesFetchedDate")
+if fixture_cache_date != TODAY.isoformat():
+    ext_fixtures = []
+    season = TODAY.year if TODAY.month >= 7 else TODAY.year - 1
+    date_from = TODAY.isoformat()
+    date_to = (TODAY + datetime.timedelta(days=LOOKAHEAD_DAYS)).isoformat()
+    for league_name, (league_id, country_code) in LEAGUES.items():
+        rows = api_football("fixtures", {
+            "league": league_id, "season": season, "from": date_from, "to": date_to, "timezone": "UTC"
+        })
+        if rows is not None:
+            for row in rows:
+                row["_futlab_league"] = league_name
+                ext_fixtures.append(row)
+        time.sleep(0.15)
+    if ext_fixtures:
+        api_cache["fixtures"] = ext_fixtures
+        api_cache["fixturesFetchedDate"] = TODAY.isoformat()
+else:
+    ext_fixtures = api_cache.get("fixtures") or []
+
+# Match by competition, normalized home/away names and kickoff time (±4 hours).
+mapped = {}
+for dt, mid, match in upcoming:
+    league_name = match.get("league")
+    league_info = LEAGUES.get(league_name)
+    if not league_info:
+        continue
+    league_id = league_info[0]
+    home_name = norm_name((match.get("home_team") or {}).get("name"))
+    away_name = norm_name((match.get("away_team") or {}).get("name"))
+    candidates = []
+    for ext in ext_fixtures:
+        if ((ext.get("league") or {}).get("id") != league_id):
+            continue
+        teams = ext.get("teams") or {}
+        if norm_name((teams.get("home") or {}).get("name")) != home_name:
+            continue
+        if norm_name((teams.get("away") or {}).get("name")) != away_name:
+            continue
+        ext_dt = parse_dt((ext.get("fixture") or {}).get("date"))
+        if ext_dt and abs((ext_dt - dt).total_seconds()) <= 4 * 3600:
+            candidates.append((abs((ext_dt - dt).total_seconds()), ext))
+    if candidates:
+        ext = min(candidates, key=lambda x:x[0])[1]
+        mapped[mid] = ext
+
+# 2) Injuries: API-Football supports batches of up to 20 fixture IDs.
+injuries_fetched = api_cache.get("injuriesFetchedAt")
+refresh_injuries = True
+if injuries_fetched:
+    last = parse_dt(injuries_fetched)
+    refresh_injuries = not last or (NOW-last).total_seconds() >= 12*3600
+if refresh_injuries and mapped:
+    ids = [str((ext.get("fixture") or {}).get("id")) for ext in mapped.values() if (ext.get("fixture") or {}).get("id")]
+    injury_map = {}
+    for start in range(0, len(ids), 20):
+        rows = api_football("injuries", {"ids": "-".join(ids[start:start+20])})
+        if rows is None:
+            continue
+        for row in rows:
+            fixture_id = str((row.get("fixture") or {}).get("id") or "")
+            if fixture_id:
+                injury_map.setdefault(fixture_id, []).append(row)
+        time.sleep(0.15)
+    api_cache["injuriesByFixture"] = injury_map
+    api_cache["injuriesFetchedAt"] = NOW.isoformat()
+
+# 3) Odds and an independent external prediction benchmark. Both are cached for
+# 24h; the API-Football free plan has a daily request allowance, so we cap at 30.
+for dt, mid, match in upcoming:
+    ext = mapped.get(mid)
+    if not ext:
+        continue
+    fixture_id = str((ext.get("fixture") or {}).get("id") or "")
+    if not fixture_id:
+        continue
+    context = match.setdefault("context", {})
+    external = context.setdefault("apiFootball", {})
+    external["fixtureId"] = fixture_id
+    external["venue"] = (ext.get("fixture") or {}).get("venue") or {}
+    external["league"] = ext.get("league") or {}
+    injuries = (api_cache.get("injuriesByFixture") or {}).get(fixture_id)
+    if injuries is not None:
+        external["injuries"] = injuries
+    external["injuriesFetchedAt"] = api_cache.get("injuriesFetchedAt")
+
+    if len([1 for _, candidate_id, _ in upcoming if mapped.get(candidate_id)]) <= MAX_ODDS_AND_PREDICTIONS or mid in [candidate_id for _,candidate_id,_ in upcoming[:MAX_ODDS_AND_PREDICTIONS]]:
+        for field, endpoint in (("odds","odds"),("prediction","predictions")):
+            fetched = external.get(field + "FetchedAt")
+            last = parse_dt(fetched) if fetched else None
+            if last and (NOW-last).total_seconds() < 24*3600:
+                continue
+            result = api_football(endpoint, {"fixture": fixture_id})
+            if result is not None:
+                external[field] = result
+                external[field + "FetchedAt"] = NOW.isoformat()
+            time.sleep(0.15)
+
+    # 4) Weather by the venue city. Open-Meteo needs a place coordinate; it is
+    # never guessed from a club name. Geocoding is country-checked before use.
+    venue = external.get("venue") or {}
+    city = venue.get("city")
+    country_code = (league_info := LEAGUES.get(match.get("league")))[1] if league_info else None
+    if city and country_code:
+        place_key = norm_name(city) + "|" + country_code
+        place = (weather_cache.get("places") or {}).get(place_key)
+        if not place:
+            geo = open_meteo(OPEN_METEO_GEO, {"name": city, "count": 10, "language": "en", "format": "json"})
+            candidates = (geo or {}).get("results") or []
+            exact = [x for x in candidates if str(x.get("country_code","")).upper() == country_code]
+            if exact:
+                found = exact[0]
+                place = {"latitude":found.get("latitude"),"longitude":found.get("longitude"),
+                         "name":found.get("name"),"country":found.get("country"),"country_code":country_code,
+                         "geocodedAt":NOW.isoformat()}
+                weather_cache.setdefault("places", {})[place_key] = place
+        if place and isinstance(place.get("latitude"),(int,float)) and isinstance(place.get("longitude"),(int,float)):
+            forecasts = weather_cache.setdefault("forecasts", {})
+            forecast = forecasts.get(place_key)
+            last_forecast = parse_dt((forecast or {}).get("fetchedAt"))
+            if not last_forecast or (NOW-last_forecast).total_seconds() >= 6*3600:
+                payload = open_meteo(OPEN_METEO_FORECAST, {
+                    "latitude":place["latitude"],"longitude":place["longitude"],
+                    "hourly":"temperature_2m,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,weather_code",
+                    "forecast_days":7,"timezone":"UTC"
+                })
+                if payload and payload.get("hourly"):
+                    forecasts[place_key] = {"fetchedAt":NOW.isoformat(),"hourly":payload["hourly"],"timezone":payload.get("timezone")}
+                    forecast = forecasts[place_key]
+            if forecast and forecast.get("hourly"):
+                hourly = forecast["hourly"]
+                times = hourly.get("time") or []
+                if times:
+                    nearest = min(range(len(times)), key=lambda i:abs(((parse_dt(times[i]) or dt)-dt).total_seconds()))
+                    delta = abs(((parse_dt(times[nearest]) or dt)-dt).total_seconds())
+                    if delta <= 90*60:
+                        def at(key):
+                            values = hourly.get(key) or []
+                            return values[nearest] if nearest < len(values) else None
+                        code = at("weather_code")
+                        context["weather"] = {
+                            "source":"Open-Meteo","city":place.get("name"),"country":place.get("country"),
+                            "forecastTime":times[nearest],"temperatureC":at("temperature_2m"),
+                            "precipitationProbability":at("precipitation_probability"),
+                            "precipitationMm":at("precipitation"),"windKmh":at("wind_speed_10m"),
+                            "windGustKmh":at("wind_gusts_10m"),"weatherCode":code,
+                            "description":weather_label(code),"fetchedAt":NOW.isoformat()
+                        }
+    context["apiFootball"]["lastUpdated"] = NOW.isoformat()
+
+data["providers"] = providers
+data["updatedAt"] = NOW.isoformat()
+atomic_json(DATA_PATH, data)
+print(json.dumps({
+    "apiFootballFixtures":len(ext_fixtures),
+    "mappedUpcoming":len(mapped),
+    "injuriesFixtures":len(api_cache.get("injuriesByFixture") or {}),
+    "weatherPlaces":len(weather_cache.get("places") or {}),
+    "oddsAndPredictionsLimit":MAX_ODDS_AND_PREDICTIONS
+}, ensure_ascii=False))
