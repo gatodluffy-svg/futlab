@@ -1,4 +1,4 @@
-import json, os, time, datetime, urllib.request, urllib.parse, urllib.error, unicodedata, re, tempfile
+import json, os, time, datetime, urllib.request, urllib.parse, urllib.error, unicodedata, re, tempfile, hashlib
 from pathlib import Path
 
 DATA_PATH = Path("pitchapi-data.json")
@@ -182,6 +182,10 @@ if not API_FOOTBALL_KEY:
     print("APIFOOTBALL_KEY não configurada: lesões, odds e previsões externas ficam desativadas.")
     print("A integração Open-Meteo também aguarda a cidade do estádio devolvida pelo fornecedor de fixtures.")
     raise SystemExit(0)
+key_hash = hashlib.sha256(API_FOOTBALL_KEY.encode("utf-8")).hexdigest()
+if api_cache.get("keyHash") != key_hash:
+    api_cache.pop("blockedUntil",None)
+    api_cache["keyHash"] = key_hash
 blocked_until = parse_dt(api_cache.get("blockedUntil"))
 if blocked_until and NOW < blocked_until:
     print("API-Football em pausa até", blocked_until.isoformat(), "para respeitar autenticação/limites.")
@@ -266,9 +270,9 @@ if injuries_fetched:
     last = parse_dt(injuries_fetched)
     refresh_injuries = not last or (NOW-last).total_seconds() >= 24*3600
 if refresh_injuries and mapped:
-    ids_by_league = {}
+    injury_ids = []
     for _, mid, _ in upcoming:
-        if sum(len(v) for v in ids_by_league.values()) >= 60:
+        if len(injury_ids) >= 60:
             break
         ext = mapped.get(mid)
         if not ext:
@@ -278,18 +282,17 @@ if refresh_injuries and mapped:
             continue
         fixture_id = str((ext.get("fixture") or {}).get("id") or "")
         if fixture_id:
-            ids_by_league.setdefault(league_id,[]).append(fixture_id)
+            injury_ids.append(fixture_id)
     injury_map = {}
-    for ids in ids_by_league.values():
-        for start in range(0, len(ids), 20):
-            rows = api_football("injuries", {"ids": "-".join(ids[start:start+20])})
-            if rows is None:
-                continue
-            for row in rows:
-                fixture_id = str((row.get("fixture") or {}).get("id") or "")
-                if fixture_id:
-                    injury_map.setdefault(fixture_id, []).append(row)
-            time.sleep(0.15)
+    for start in range(0, len(injury_ids), 20):
+        rows = api_football("injuries", {"ids": "-".join(injury_ids[start:start+20])})
+        if rows is None:
+            continue
+        for row in rows:
+            fixture_id = str((row.get("fixture") or {}).get("id") or "")
+            if fixture_id:
+                injury_map.setdefault(fixture_id, []).append(row)
+        time.sleep(0.15)
     api_cache["injuriesByFixture"] = injury_map
     api_cache["injuriesFetchedAt"] = NOW.isoformat()
 
