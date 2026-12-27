@@ -78,7 +78,7 @@ const norm=s=>{
           const shotsData=fixture?.details?.shots;
           const allShots=(shotsData?.periods||[]).flatMap(x=>Array.isArray(x.shots)?x.shots:[]);
           const shotRow=document.createElement("small");
-          const teamId=t===a?fixture?.away_team?.id:fixture?.home_team?.id;
+          const teamId=t===a?fixture?.home_team?.id:fixture?.away_team?.id;
           const teamShots=allShots.filter(x=>x.team_id===teamId);
           if(teamShots.length){
             const inside=teamShots.filter(x=>x.is_inside_box).length;
