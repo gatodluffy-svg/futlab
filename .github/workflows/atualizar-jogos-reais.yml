@@ -15,6 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   atualizar:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Obter repositório
