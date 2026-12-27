@@ -151,7 +151,8 @@ for dt, m in upcoming:
     try:
         summary = api(f"/matches/{mid}", optional=True)
         h2h = api(f"/matches/{mid}/h2h", optional=True)
-        context = {"summary": summary, "h2h": h2h, "fetchedAt": TODAY.isoformat()}
+        old_context = old.get("context") or {}
+        context = {**old_context, "summary": summary, "h2h": h2h, "fetchedAt": TODAY.isoformat()}
         records[mid] = {
             "id": mid, "league": m.get("_futlab_league"),
             "season": m.get("_futlab_season"), "time_utc": m.get("time_utc"),
