@@ -34,3 +34,6 @@ assert.ok(livePicks.length > 0 && livePicks.length <= 2, "live devolve no máxim
 assert.ok(livePicks.every(x => x.reason.startsWith("LIVE · ")), "todas as sugestões live estão identificadas");
 const staleLive = { ...match, live: { ...liveWithStats.live, status: "STALE" } };
 assert.deepEqual(window.FutLabTop3(staleLive, input, false), [], "não sugere apostas num jogo sem estado live confirmado");
+
+assert.ok(window.FutLabTop3(liveWithStats, null, false).length > 0, "mercados live não dependem de previsão pré-jogo");
+assert.deepEqual(window.FutLabTop3(staleLive, null, false), [], "um estado antigo sem confirmação também não sugere mercados");
