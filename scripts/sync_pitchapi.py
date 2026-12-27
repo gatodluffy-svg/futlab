@@ -17,9 +17,9 @@ LEAGUES = {
 HEADERS = {"X-API-KEY": KEY, "Accept": "application/json", "User-Agent": "FutLab/1.0"}
 TODAY = datetime.datetime.now(datetime.timezone.utc)
 CUTOFF = TODAY - datetime.timedelta(days=240)
-MAX_ENRICH = 60
-MAX_LINEUPS = 50
-DELAY = 0.13
+MAX_ENRICH = 25
+MAX_LINEUPS = 20
+DELAY = 0.35
 CACHE_PATH = Path("pitchapi-data.json")
 CATALOG_PATH = Path("pitchapi-leagues.json")
 
@@ -200,7 +200,7 @@ for dt, m in finished:
 
 # Confirmed/predicted lineups for near-term fixtures; keep the API's confirmed flag.
 lineup_updates = 0
-for dt, m in upcoming[:MAX_LINEUPS]:
+for dt, m in upcoming:
     mid = m["id"]
     old = records.get(mid, {})
     last = old.get("lineupFetched")
@@ -210,6 +210,8 @@ for dt, m in upcoming[:MAX_LINEUPS]:
                 continue
         except Exception:
             pass
+    if lineup_updates >= MAX_LINEUPS:
+        break
     try:
         lineup = api(f"/matches/{mid}/lineups", optional=True)
         records[mid] = {
