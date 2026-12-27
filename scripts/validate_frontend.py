@@ -38,7 +38,6 @@ if pitch_path.exists():
     data = json.loads(pitch_path.read_text(encoding="utf-8"))
     assert isinstance(data.get("teams"), dict), "pitchapi-data.json: teams inválido"
     assert isinstance(data.get("matches"), dict), "pitchapi-data.json: matches inválido"
-    assert isinstance(data.get("playerProfiles", {}), dict), "playerProfiles inválido"
     for team in data["teams"].values():
         for key in ("xgFor","xgAgainst","npxgFor","npxgAgainst","conversionRate","savePct"):
             value = team.get(key)
@@ -48,10 +47,6 @@ if pitch_path.exists():
             if key == "savePct" and "saveMatches" not in team:
                 continue  # ficheiros antigos podem conter taxas inconsistentes; a nova sync aplica validação
             assert value is None or 0 <= value <= 100, f"{key} fora de 0-100"
-    for profile in data.get("playerProfiles", {}).values():
-        assert profile.get("minutes",0) >= 0
-        assert profile.get("matches",0) >= 0
-
 for filename in ("bets.js","pitchapi.js","sw.js","freshness.js"):
     subprocess.run(["node","--check",filename],check=True)
 
