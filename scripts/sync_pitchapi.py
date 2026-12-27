@@ -413,6 +413,11 @@ for tid, obj in team_games.items():
         vals = [(v, w) for v, w in vals if isinstance(v, (int,float))]
         return round(sum(v*w for v,w in vals)/sum(w for _,w in vals), 2) if vals else None
     recent5 = games[-5:]
+    form_points = {"V":3,"E":1,"D":0}
+    weighted_form = [(form_points[outcome(g)], i+1) for i,g in enumerate(recent5) if g["goalsFor"] is not None and g["goalsAgainst"] is not None]
+    weighted_form_score = round(sum(v*w for v,w in weighted_form)/sum(w for _,w in weighted_form),2) if weighted_form else None
+    recent_cutoff = TODAY - datetime.timedelta(days=14)
+    games_last_14 = sum(1 for g in games if g.get("date") and datetime.datetime.fromisoformat(g["date"].replace("Z","+00:00")) >= recent_cutoff)
     home_games = [g for g in games if g["home"]]
     away_games = [g for g in games if not g["home"]]
     last5 = valid[-5:]
@@ -435,6 +440,8 @@ for tid, obj in team_games.items():
         "xgAgainstRecent": weighted_average(recent5,"xgAgainst"),
         "goalsForRecent": weighted_average(recent5,"goalsFor"),
         "goalsAgainstRecent": weighted_average(recent5,"goalsAgainst"),
+        "formPointsWeighted": weighted_form_score,
+        "gamesLast14Days": games_last_14,
         "conversionRate": round(100*sum(g["goalsFor"] for g in valid if isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0)/sum(g["totalShots"] for g in valid if isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0),2) if any(isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0 for g in valid) else None,
         "savePct": round(100*sum(g["keeperSaves"] for g in valid if isinstance(g.get("keeperSaves"),(int,float)) and isinstance(g.get("shotsOnTargetAgainst"),(int,float)))/sum(g["keeperSaves"]+g["goalsAgainst"] for g in valid if isinstance(g.get("keeperSaves"),(int,float)) and isinstance(g.get("goalsAgainst"),(int,float)) and g["keeperSaves"]+g["goalsAgainst"]>0),2) if any(isinstance(g.get("keeperSaves"),(int,float)) and isinstance(g.get("goalsAgainst"),(int,float)) and g["keeperSaves"]+g["goalsAgainst"]>0 for g in valid) else None,
         "possession": average(games,"possession"),
