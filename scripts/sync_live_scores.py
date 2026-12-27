@@ -2,6 +2,7 @@
 """Sync live scores from API-Sports with a persistent daily cache and quota cap."""
 import datetime, hashlib, json, os, re, tempfile, unicodedata, urllib.request
 from pathlib import Path
+from live_utils import mark_missing_live_matches
 from urllib.parse import urlencode
 
 KEY = os.environ.get("APIFOOTBALL_KEY", "").strip()
@@ -99,8 +100,9 @@ if cache.get("quotaDate") != TODAY:
     cache.update({"quotaDate": TODAY, "liveCalls": 0, "statsCalls": 0})
 cache.setdefault("fixtureStats", {})
 
-last_live = parse_dt(cache.get("liveFetchedAt"))
-if last_live and (NOW-last_live).total_seconds() < LIVE_TTL_SECONDS:
+last_live_attempt = parse_dt(cache.get("liveAttemptedAt") or cache.get("liveFetchedAt"))
+live_fetched_this_run = False
+if last_live_attempt and (NOW-last_live_attempt).total_seconds() < LIVE_TTL_SECONDS:
     live_rows = cache.get("liveRows") or []
     print("Live fixtures: cache válido, sem pedido à API.")
 elif int(cache.get("liveCalls", 0)) >= LIVE_DAILY_LIMIT:
@@ -109,10 +111,12 @@ elif int(cache.get("liveCalls", 0)) >= LIVE_DAILY_LIMIT:
 else:
     # Count before sending: failed requests also consume provider quota.
     cache["liveCalls"] = int(cache.get("liveCalls", 0)) + 1
+    cache["liveAttemptedAt"] = NOW.isoformat()
     try:
         live_rows = request_json("fixtures", {"live": "all"})
         cache["liveRows"] = live_rows
         cache["liveFetchedAt"] = NOW.isoformat()
+        live_fetched_this_run = True
         print("Live fixtures obtidos diretamente de API-Sports.")
     except Exception as exc:
         live_rows = cache.get("liveRows") or []
@@ -141,32 +145,48 @@ for row in live_rows:
             continue
         fixture_id = str(fixture.get("id") or "")
         stats_cache = cache["fixtureStats"].get(fixture_id) or {}
-        stats_time = parse_dt(stats_cache.get("fetchedAt"))
+        stats_attempt = parse_dt(stats_cache.get("attemptedAt") or stats_cache.get("fetchedAt"))
         stats = stats_cache.get("data") or []
-        should_refresh = not stats_time or (NOW-stats_time).total_seconds() >= STATS_TTL_SECONDS
+        should_refresh = not stats_attempt or (NOW-stats_attempt).total_seconds() >= STATS_TTL_SECONDS
         if should_refresh and int(cache.get("statsCalls", 0)) < STATS_DAILY_LIMIT:
             cache["statsCalls"] = int(cache.get("statsCalls", 0)) + 1
+            stats_cache["attemptedAt"] = NOW.isoformat()
+            cache["fixtureStats"][fixture_id] = stats_cache
             try:
                 stats = fixture_stats(fixture_id)
-                cache["fixtureStats"][fixture_id] = {"fetchedAt": NOW.isoformat(), "data": stats}
+                cache["fixtureStats"][fixture_id] = {
+                    "attemptedAt": NOW.isoformat(), "fetchedAt": NOW.isoformat(), "data": stats
+                }
             except Exception as exc:
                 print("Estatísticas live falharam; cache usado:", str(exc)[:140])
         match["live"] = {
             "stats": stats, "fixtureId": fixture.get("id"),
             "status": status.get("short"), "statusLong": status.get("long"),
             "elapsed": status.get("elapsed"), "extra": status.get("extra"),
-            "updatedAt": cache.get("liveFetchedAt") or NOW.isoformat(), "homeScore": score.get("home"),
-            "awayScore": score.get("away"), "events": events
+            "updatedAt": cache.get("liveFetchedAt") or (match.get("live") or {}).get("updatedAt"),
+            "homeScore": score.get("home"), "awayScore": score.get("away"), "events": events
         }
         updated += 1
         break
 
-data["liveUpdatedAt"] = cache.get("liveFetchedAt") or NOW.isoformat()
-data["liveSource"] = "API-Sports"
+retired = 0
+if live_fetched_this_run:
+    active_fixture_ids = {
+        str((row.get("fixture") or {}).get("id"))
+        for row in live_rows
+        if (row.get("fixture") or {}).get("id") is not None
+    }
+    retired = mark_missing_live_matches(data, active_fixture_ids, NOW.isoformat())
+    if retired:
+        print(f"{retired} jogos deixaram o feed LIVE; último marcador preservado sem apresentar como LIVE.")
+
+if cache.get("liveFetchedAt"):
+    data["liveUpdatedAt"] = cache["liveFetchedAt"]
+    data["liveSource"] = "API-Sports"
 atomic_json(DATA_PATH, data)
 atomic_json(CACHE_PATH, cache)
 print(json.dumps({
-    "liveFixturesReturned": len(live_rows), "matchesUpdated": updated,
+    "liveFixturesReturned": len(live_rows), "matchesUpdated": updated, "matchesRetired": retired,
     "liveRequestsToday": cache.get("liveCalls"), "statsRequestsToday": cache.get("statsCalls"),
     "liveDailyCap": LIVE_DAILY_LIMIT, "statsDailyCap": STATS_DAILY_LIMIT,
     "combinedApiSportsDailyBudget": "max 95 including external enrichment job"
