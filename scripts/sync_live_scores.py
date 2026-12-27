@@ -197,5 +197,5 @@ print(json.dumps({
     "liveFixturesReturned": len(live_rows), "matchesUpdated": updated, "matchesRetired": retired,
     "liveRequestsToday": cache.get("liveCalls"), "statsRequestsToday": cache.get("statsCalls"),
     "liveDailyCap": LIVE_DAILY_LIMIT, "statsDailyCap": STATS_DAILY_LIMIT,
-    "combinedApiSportsDailyBudget": f"{MAX_DAILY_REQUESTS} (48 live + 18 stats; {REQUESTS_HEADROOM} de margem)"
+    "combinedApiSportsDailyBudget": f"{MAX_DAILY_REQUESTS} (48 live + 34 stats; {REQUESTS_HEADROOM} de margem)"
 }, ensure_ascii=False))
