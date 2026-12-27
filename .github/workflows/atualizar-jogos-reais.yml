@@ -1,80 +1,62 @@
-
 name: Atualizar FutLab com jogos reais
-
 on:
   workflow_dispatch:
   schedule:
     - cron: "0 */6 * * *"
-
 permissions:
   contents: write
-
 jobs:
   atualizar:
     runs-on: ubuntu-latest
-
     steps:
       - name: Obter repositório
         uses: actions/checkout@v4
-
-      - name: Buscar jogos reais das seis ligas
+      - name: Buscar jogos reais das seis ligas e emblemas
         env:
           TOKEN: ${{ secrets.FOOTBALL_DATA_TOKEN }}
         run: |
           python3 <<'PY'
-          import json, urllib.request, os, datetime
-
-          token = os.environ["TOKEN"]
-          leagues = {
-              "PL": "E0",
-              "PD": "SP1",
-              "SA": "I1",
-              "BL1": "D1",
-              "FL1": "F1",
-              "PPL": "P1"
-          }
-
+          import json, urllib.request, os, datetime, tempfile
+          token = os.environ.get("TOKEN")
+          if not token:
+              raise SystemExit("O secret FOOTBALL_DATA_TOKEN não está configurado.")
+          leagues = {"PL":"E0","PD":"SP1","SA":"I1","BL1":"D1","FL1":"F1","PPL":"P1"}
           today = datetime.date.today()
           season = today.year if today.month >= 7 else today.year - 1
-          matches = []
-
+          matches, logos, league_counts = [], {}, {}
           for code, league in leagues.items():
               url = f"https://api.football-data.org/v4/competitions/{code}/matches?season={season}"
               req = urllib.request.Request(url, headers={"X-Auth-Token": token})
-
-              with urllib.request.urlopen(req) as response:
+              with urllib.request.urlopen(req, timeout=30) as response:
                   data = json.loads(response.read())
-
-              for m in data["matches"]:
-                  score = m["score"]["fullTime"]
-                  matches.append({
-                      "id": str(m["id"]),
-                      "league": league,
-                      "date": m["utcDate"],
-                      "home": m["homeTeam"]["name"],
-                      "away": m["awayTeam"]["name"],
-                      "matchday": m["matchday"],
-                      "hg": score["home"],
-                      "ag": score["away"]
-                  })
-
-          output = {
-              "source": "sync",
-              "updatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-              "matches": matches,
-              "absences": [],
-              "hasAbsenceData": False,
-              "logos": {}
-          }
-
-          with open("data.json", "w", encoding="utf-8") as f:
-              json.dump(output, f, ensure_ascii=False)
+              league_matches = data.get("matches") or []
+              if not league_matches:
+                  raise SystemExit(f"A API não devolveu jogos para {code}; data.json não será substituído.")
+              league_counts[code] = len(league_matches)
+              for m in league_matches:
+                  home, away = m.get("homeTeam") or {}, m.get("awayTeam") or {}
+                  hn, an = home.get("name"), away.get("name")
+                  if not hn or not an: continue
+                  for team in (home, away):
+                      if team.get("name") and team.get("crest"): logos[team["name"]] = team["crest"]
+                  score = (m.get("score") or {}).get("fullTime") or {}
+                  matches.append({"id":str(m["id"]),"league":league,"date":m["utcDate"],"home":hn,"away":an,"matchday":m.get("matchday"),"hg":score.get("home"),"ag":score.get("away")})
+          if len(league_counts) != 6 or len(matches) < 1000:
+              raise SystemExit(f"Dados incompletos ({len(matches)} jogos); data.json não será substituído.")
+          output = {"source":"sync","updatedAt":datetime.datetime.now(datetime.timezone.utc).isoformat(),"matches":matches,"absences":[],"hasAbsenceData":False,"logos":logos}
+          fd, temp_path = tempfile.mkstemp(prefix="data-",suffix=".json",dir=".")
+          try:
+              with os.fdopen(fd,"w",encoding="utf-8") as f: json.dump(output,f,ensure_ascii=False)
+              os.replace(temp_path,"data.json")
+          finally:
+              if os.path.exists(temp_path): os.unlink(temp_path)
+          print(f"Guardados {len(matches)} jogos e {len(logos)} emblemas.")
+          print("Jogos por liga:",league_counts)
           PY
-
       - name: Guardar data.json
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data.json
-          git commit -m "Atualizar jogos reais" || exit 0
+          git commit -m "Atualizar jogos reais e emblemas" || exit 0
           git push
