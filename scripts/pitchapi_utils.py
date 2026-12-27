@@ -1,5 +1,7 @@
 """Safe parsing helpers for PitchAPI statistical values."""
 
+import math
+
 
 def parse_metric_number(item, side):
     """Parse a provider metric, returning None for absent or malformed values.
@@ -17,6 +19,7 @@ def parse_metric_number(item, side):
         return None
     token = parts[0].replace(",", ".")
     try:
-        return float(token)
+        value = float(token)
     except (TypeError, ValueError, OverflowError):
         return None
+    return value if math.isfinite(value) else None
