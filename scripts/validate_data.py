@@ -35,6 +35,7 @@ data = read_json("data.json")
 pitch = read_json("pitchapi-data.json")
 lineups = read_json("lineups.json")
 report = read_json("pitchapi-backtest.json")
+app_data = read_json("pitchapi-app.json")
 
 matches = data.get("matches")
 if data.get("source") != "sync":
@@ -80,6 +81,13 @@ else:
 
 timestamp(data.get("updatedAt"), "data.json")
 timestamp(pitch.get("updatedAt"), "pitchapi-data.json")
+timestamp(app_data.get("updatedAt"), "pitchapi-app.json")
+if not isinstance(app_data.get("teams"), dict) or not app_data.get("teams"):
+    errors.append("pitchapi-app.json: equipas em falta/estrutura inválida")
+if not isinstance(app_data.get("matches"), dict):
+    errors.append("pitchapi-app.json: jogos em falta/estrutura inválida")
+else:
+    print(f"PitchAPI app: {len(app_data['matches'])} jogos futuros, {len(app_data.get('teams') or {})} equipas")
 if pitch.get("source") != "PitchAPI":
     errors.append("pitchapi-data.json não identifica PitchAPI")
 if pitch.get("leagueCount", 0) < 6:
