@@ -36,10 +36,10 @@ function statsModel(match,p){
  if(!h||!a||!finite(h.xgFor)||!finite(a.xgFor)||!finite(h.xgAgainst)||!finite(a.xgAgainst)||(h.xgMatches||0)<3||(a.xgMatches||0)<3)return null;
  const hVenue=h.home&&h.home.xgMatches>=2?h.home:null;
  const aVenue=a.away&&a.away.xgMatches>=2?a.away:null;
- const hAttack=hVenue&&finite(hVenue.xgFor)?hVenue.xgFor:h.xgFor;
- const aDef=aVenue&&finite(aVenue.xgAgainst)?aVenue.xgAgainst:a.xgAgainst;
- const aAttack=aVenue&&finite(aVenue.xgFor)?aVenue.xgFor:a.xgFor;
- const hDef=hVenue&&finite(hVenue.xgAgainst)?hVenue.xgAgainst:h.xgAgainst;
+ const hAttack=hVenue&&finite(hVenue.xgFor)?hVenue.xgFor:(finite(h.xgForRecent)?h.xgForRecent:h.xgFor);
+ const aDef=aVenue&&finite(aVenue.xgAgainst)?aVenue.xgAgainst:(finite(a.xgAgainstRecent)?a.xgAgainstRecent:a.xgAgainst);
+ const aAttack=aVenue&&finite(aVenue.xgFor)?aVenue.xgFor:(finite(a.xgForRecent)?a.xgForRecent:a.xgFor);
+ const hDef=hVenue&&finite(hVenue.xgAgainst)?hVenue.xgAgainst:(finite(h.xgAgainstRecent)?h.xgAgainstRecent:h.xgAgainst);
  if(!finite(hAttack)||!finite(aAttack)||!finite(aDef)||!finite(hDef))return null;
  // xGOT modera a qualidade da finalização, com um limite para não sobrevalorizar amostras pequenas.
  const ratio=(got,xg)=>finite(got)&&finite(xg)&&xg>.15?clamp(got/xg,.75,1.25):1;
@@ -52,6 +52,28 @@ function statsModel(match,p){
  const eloShift=clamp(eloDiff/400*.08,-.08,.08);
  rawH=clamp(rawH*(1+eloShift),.15,4.2);
  rawA=clamp(rawA*(1-eloShift),.15,4.2);
+ // A qualidade do guarda-redes adversário ajusta pouco a expectativa de golos.
+ // A conversão observada é volátil; por isso não é usada isoladamente como força ofensiva.
+ const keeperFactor=savePct=>finite(savePct)?clamp(1+((70-savePct)/100)*.10,.96,1.04):1;
+ rawH=clamp(rawH*keeperFactor(a.savePct),.15,4.2);
+ rawA=clamp(rawA*keeperFactor(h.savePct),.15,4.2);
+ // Controlo territorial e progressão para zonas perigosas: correção limitada a ±1,5%.
+ const pressure=t=>finite(t.possession)&&finite(t.fieldTilt)
+   ?(.4*t.possession+.6*t.fieldTilt)
+   :finite(t.fieldTilt)?t.fieldTilt:finite(t.possession)?t.possession:null;
+ const hp=pressure(h),ap=pressure(a);
+ if(finite(hp)&&finite(ap)){
+  const territoryShift=clamp((hp-ap)/100*.03,-.015,.015);
+  rawH=clamp(rawH*(1+territoryShift),.15,4.2);
+  rawA=clamp(rawA*(1-territoryShift),.15,4.2);
+ }
+ // Descanso muito desigual tem impacto pequeno e limitado; não substitui informação de minutos.
+ const restHome=daysBetween(match.date,h.lastPlayed),restAway=daysBetween(match.date,a.lastPlayed);
+ if(finite(restHome)&&finite(restAway)){
+  const restShift=clamp((restHome-restAway)*.006,-.018,.018);
+  rawH=clamp(rawH*(1+restShift),.15,4.2);
+  rawA=clamp(rawA*(1-restShift),.15,4.2);
+ }
  const sample=Math.min(h.xgMatches||0,a.xgMatches||0);
  const venueFactor=(hVenue&&aVenue)?1:.78;
  const weight=clamp(.28*Math.min(sample/8,1)*venueFactor,.08,.28);
@@ -73,7 +95,6 @@ function statsModel(match,p){
  const firstHalfReady=(h.firstHalfMatches>=3&&a.firstHalfMatches>=3&&finite(hFirst)&&finite(aFirst)&&finite(hFirstAgainst)&&finite(aFirstAgainst));
  const firstHalfLH=firstHalfReady?clamp((hFirst+aFirstAgainst)/2,.05,2.5):lh*.44;
  const firstHalfLA=firstHalfReady?clamp((aFirst+hFirstAgainst)/2,.05,2.5):la*.44;
- const restHome=daysBetween(match.date,h.lastPlayed),restAway=daysBetween(match.date,a.lastPlayed);
  return {h,a,lh,la,weight,probs:probs.map(v=>v/total*100),
   over:Number.isFinite(Number(p.over25))?((1-weight)*Number(p.over25)+weight*over):over,
   btts:Number.isFinite(Number(p.btts))?((1-weight)*Number(p.btts)+weight*btts):btts,
