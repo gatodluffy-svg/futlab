@@ -1,0 +1,43 @@
+name: Teste real do centro de jogo
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/test_real_fixture.py"
+      - ".github/workflows/test-real-fixture.yml"
+  workflow_dispatch:
+    inputs:
+      fixture_id:
+        description: "ID API-Football de uma partida terminada"
+        required: false
+        default: "1557529"
+permissions:
+  contents: write
+concurrency:
+  group: futlab-live-score-sync
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Obter repositório
+        uses: actions/checkout@v4
+      - name: Validar sintaxe
+        run: python3 -m py_compile scripts/test_real_fixture.py scripts/sync_live_scores.py scripts/live_utils.py
+      - name: Consultar jogo real terminado
+        env:
+          APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
+        run: python3 scripts/test_real_fixture.py --fixture-id "${{ inputs.fixture_id || '1557529' }}"
+      - name: Publicar dados testados e contador de quota
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data.json api-sports-live-cache.json
+          if git diff --cached --quiet; then
+            echo "O teste não produziu alterações para publicar."
+            exit 0
+          fi
+          git commit -m "Validar centro de jogo com partida real"
+          git push origin HEAD:main
