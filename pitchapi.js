@@ -3,7 +3,7 @@
     .replace(/\b(football club|soccer club|fc|afc|cf|sc|club)\b/g," ")
     .replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
   let byName={};
-  const fmt=v=>Number.isFinite(Number(v))?Number(v).toFixed(2):"—";
+  const fmt=v=>(v===null||v===undefined||v==="")?"—":Number.isFinite(Number(v))?Number(v).toFixed(2):"—";
   function render(){
     document.querySelectorAll(".card.match").forEach(card=>{
       if(card.querySelector(".pitch-xg-panel")) return;
