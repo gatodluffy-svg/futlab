@@ -14,9 +14,25 @@ const norm=s=>{
   .replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
  return aliases[raw]||raw;
 };
-  let byName={}, pitchMatches={};
+  let byName={}, pitchMatches={}, playerProfiles={};
   const fmt=v=>(v===null||v===undefined||v==="")?"—":Number.isFinite(Number(v))?Number(v).toFixed(2):"—";
   const daysBetween=(a,b)=>{const x=Date.parse(a),y=Date.parse(b);return Number.isFinite(x)&&Number.isFinite(y)?Math.max(0,(x-y)/86400000):null;};
+  const playerProfile=(p,teamId)=>p?.player_id?playerProfiles[String(p.player_id)+":"+String(teamId||"")]:null;
+  const lineupPlayerSummary=(side,teamId)=>{
+    const starters=Array.isArray(side?.starters)?side.starters:[];
+    const subs=Array.isArray(side?.subs)?side.subs:[];
+    const withData=starters.map(p=>({player:p,profile:playerProfile(p,teamId)})).filter(x=>x.profile);
+    const benchWithData=subs.filter(p=>playerProfile(p,teamId)).length;
+    const ranked=[...withData].sort((x,y)=>{
+      const score=z=>(Number(z.profile.per90?.xgChain)||0)+(Number(z.profile.per90?.xag)||0)*.5;
+      return score(y)-score(x);
+    }).slice(0,3);
+    const impact=ranked.length?ranked.map(x=>{
+      const pr=x.profile;
+      return (x.player.name||pr.name)+" ("+pr.matches+" jogos, "+fmt(pr.averageMinutes)+" min/jogo, xG chain/90 "+fmt(pr.per90?.xgChain)+", xAG/90 "+fmt(pr.per90?.xag)+")";
+    }).join("; "):"sem amostra individual suficiente";
+    return starters.length+" titulares, "+withData.length+" com dados individuais recentes; suplentes com histórico "+benchWithData+"/"+subs.length+". Principais contribuintes: "+impact+".";
+  };
   function render(){
     document.querySelectorAll(".card.match.show-bets").forEach(card=>{
       if(card.querySelector(".pitch-xg-panel")) return;
@@ -107,9 +123,21 @@ const norm=s=>{
         lineupNote.textContent="Alinhamentos: ainda não publicados/disponíveis para este jogo.";
       }
       panel.appendChild(lineupNote);
+      const playerForm=document.createElement("small");
+      playerForm.className="pitch-xg-note";
+      playerForm.textContent="Forma individual recente (janela até 60 dias): "+names[0]+" — "+lineupPlayerSummary(lineups?.home,fixture?.home_team?.id)+" "+names[1]+" — "+lineupPlayerSummary(lineups?.away,fixture?.away_team?.id);
+      panel.appendChild(playerForm);
+      const apiFootball=fixture?.context?.apiFootball||{};
       const absences=document.createElement("small");
       absences.className="pitch-xg-note";
-      absences.textContent="Lesões e suspensões: sem feed fiável disponível nesta integração; não são presumidas.";
+      if(Array.isArray(apiFootball.injuries)){
+        const missing=apiFootball.injuries.filter(x=>(x.player?.type||"").toLowerCase().includes("missing"));
+        const doubtful=apiFootball.injuries.filter(x=>(x.player?.type||"").toLowerCase().includes("question"));
+        const describe=x=>(x.player?.name||"Jogador")+" ("+(x.player?.reason||x.player?.type||"motivo não indicado")+")";
+        absences.textContent=missing.length?"Ausências reportadas: "+missing.map(describe).join("; ")+". "+(doubtful.length?"Dúvidas: "+doubtful.map(describe).join("; "):""):"A API-Football não devolveu ausências registadas; isso não confirma que o plantel esteja completo.";
+      }else{
+        absences.textContent="Lesões/castigos: API-Football ainda não está ligada. Para ativar, adicionar o segredo APIFOOTBALL_KEY ao GitHub; nunca colocar a chave no site.";
+      }
       panel.appendChild(absences);
       // Avaliação transparente: robustez da análise e cobertura dos dados são dimensões diferentes.
       const top3=card.querySelector(".top3bets");
@@ -289,8 +317,29 @@ const norm=s=>{
           :"H2H: histórico recente não disponível na resposta da API.";
         contextBody.appendChild(hrow);
       }
+      const externalOdds=apiFootball.odds||[];
+      const oddsBooks=externalOdds.flatMap(x=>x.bookmakers||[]);
+      const oddsMarkets=oddsBooks.flatMap(book=> (book.bets||[]).map(bet=>({book:book.name,name:bet.name,values:bet.values||[]})));
+      const oddsRow=document.createElement("small");
+      oddsRow.textContent=oddsMarkets.length
+        ?"Odds de mercado (referência externa, não entram automaticamente no modelo): "+oddsBooks.length+" casas · "+oddsMarkets.slice(0,4).map(m=>m.book+" — "+m.name+": "+m.values.slice(0,4).map(v=>v.value+" "+v.odd).join(", ")).join(" | ")
+        :"Odds pré-jogo: sem cotações devolvidas pela API-Football ou integração ainda não configurada.";
+      contextBody.appendChild(oddsRow);
+      const predictionRows=apiFootball.prediction||[];
+      const prediction=predictionRows[0]?.predictions;
+      const predictionRow=document.createElement("small");
+      predictionRow.textContent=prediction
+        ?"Modelo independente API-Football (comparação, não combinado): "+(prediction.advice||"sem conselho textual")+"."
+        :"Previsão externa independente: indisponível.";
+      contextBody.appendChild(predictionRow);
+      const weather=fixture?.context?.weather;
+      const weatherRow=document.createElement("small");
+      weatherRow.textContent=weather
+        ?"Meteorologia prevista em "+weather.city+": "+weather.description+" · "+fmt(weather.temperatureC)+" °C · probabilidade de precipitação "+fmt(weather.precipitationProbability)+"% · vento "+fmt(weather.windKmh)+" km/h (rajadas "+fmt(weather.windGustKmh)+"). Fonte: Open-Meteo. Não descreve o estado do relvado."
+        :"Meteorologia: sem coordenadas/cidade do estádio confirmadas para este jogo.";
+      contextBody.appendChild(weatherRow);
       const limitations=document.createElement("small");
-      limitations.textContent="Não há feed fiável ligado para lesões/castigos, minutos individuais acumulados, profundidade do banco, regressos, meteorologia, estado/dimensões do relvado, lotação, viagens ou crises internas. O árbitro é identificado quando fornecido, mas o seu perfil disciplinar ainda não é calculado. A classificação é contexto objetivo, não prova de motivação.";
+      limitations.textContent="Ainda sem dados fiáveis sobre estado real do relvado, dimensões, lotação, minutos acumulados de todos os jogadores, profundidade qualitativa do banco, regressos não comunicados, viagens efetivas, ambiente interno ou motivação subjetiva. A forma individual só é apresentada quando existem estatísticas de jogadores e alinhamento disponível. O perfil do árbitro é calculado apenas nos jogos com eventos e amostra identificada; não é uma previsão disciplinar.";
       contextBody.appendChild(limitations);
       extra.appendChild(contextBody);
       panel.appendChild(extra);
@@ -306,6 +355,8 @@ const norm=s=>{
     window.FutLabBacktest=backtest;
     Object.values(data.teams).forEach(t=>{if(t.name) byName[norm(t.name)]=t;});
     pitchMatches=data.matches||{};
+    playerProfiles=data.playerProfiles||{};
+    window.FutLabPlayerProfiles=playerProfiles;
     window.FutLabTeamStats=byName;
     render();
     const root=document.getElementById("root");
