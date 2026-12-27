@@ -19,8 +19,6 @@ HEADERS = {"X-API-KEY": KEY, "Accept": "application/json", "User-Agent": "FutLab
 TODAY = datetime.datetime.now(datetime.timezone.utc)
 CUTOFF = TODAY - datetime.timedelta(days=240)
 MAX_ENRICH = 50
-MAX_PLAYER_ENRICH = 15
-PLAYER_LOOKBACK_DAYS = 60
 DELAY = 0.35
 CACHE_PATH = Path("pitchapi-data.json")
 CATALOG_PATH = Path("pitchapi-leagues.json")
@@ -90,12 +88,24 @@ if CACHE_PATH.exists():
         print(f"Cache anterior inválido; será reconstruído com cautela: {exc}")
 records = cache["matches"]
 
+# Discard legacy payloads that no longer feed the TOP 3 or the main analysis panel.
+cache.pop("playerProfiles", None)
+OBSOLETE_DETAIL_KEYS = (
+    "match", "events", "players", "advancedPlayers", "playerHalves",
+    "momentum", "heatmaps", "passNetwork", "passNetworkFull", "lineups"
+)
+for cached_match in records.values():
+    if not isinstance(cached_match, dict):
+        continue
+    details = cached_match.get("details")
+    if isinstance(details, dict):
+        for key in OBSOLETE_DETAIL_KEYS:
+            details.pop(key, None)
+    for key in ("playerDetailsFetchedAt", "playerDetailsVersion", "playerDetailsRetry", "lineupFetched"):
+        cached_match.pop(key, None)
+
 def complete_cache():
-    return (
-        len(records) >= 500
-        and len(cache.get("teams") or {}) >= 100
-        and len(cache.get("playerProfiles") or {}) >= 1000
-    )
+    return len(records) >= 500 and len(cache.get("teams") or {}) >= 100
 
 def pause_for_quota(path, wait, cause=None):
     if not complete_cache():
@@ -127,15 +137,32 @@ if pause_until:
     except ValueError:
         pass
 
-catalog_data = api("/leagues")
-catalog = unwrap_list(catalog_data, "leagues")
-if not catalog:
-    raise SystemExit("Catálogo PitchAPI vazio; não alterar dados anteriores.")
-atomic_json(CATALOG_PATH, {
-    "source": "PitchAPI", "updatedAt": TODAY.isoformat(),
-    "leagueCount": len(catalog), "leagues": catalog
-})
-catalog_by_id = {x.get("id"): x for x in catalog if x.get("id")}
+# O catálogo só muda quando as épocas são atualizadas. Reutiliza-o durante 7 dias.
+catalog = None
+if CATALOG_PATH.exists():
+    try:
+        saved_catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+        saved_at = datetime.datetime.fromisoformat(str(saved_catalog.get("updatedAt") or "").replace("Z", "+00:00"))
+        saved_leagues = saved_catalog.get("leagues") or []
+        saved_by_id = {x.get("id"): x for x in saved_leagues if isinstance(x, dict) and x.get("id")}
+        if (TODAY - saved_at).total_seconds() < 7 * 86400 and all(lid in saved_by_id for lid in LEAGUES):
+            catalog = saved_leagues
+    except (OSError, ValueError, TypeError):
+        catalog = None
+if catalog is None:
+    catalog_data = api("/leagues")
+    full_catalog = unwrap_list(catalog_data, "leagues")
+    if not full_catalog:
+        raise SystemExit("Catálogo PitchAPI vazio; não alterar dados anteriores.")
+    catalog = [x for x in full_catalog if x.get("id") in LEAGUES]
+    catalog_by_id = {x.get("id"): x for x in catalog if x.get("id")}
+    if any(lid not in catalog_by_id for lid in LEAGUES):
+        raise SystemExit("Catálogo PitchAPI não contém todas as seis ligas configuradas.")
+    atomic_json(CATALOG_PATH, {
+        "source": "PitchAPI", "updatedAt": TODAY.isoformat(),
+        "leagueCount": len(catalog), "leagues": catalog
+    })
+catalog_by_id = {x.get("id"): x for x in catalog if isinstance(x, dict) and x.get("id")}
 for lid in LEAGUES:
     if lid not in catalog_by_id:
         raise SystemExit(f"Liga PitchAPI não encontrada no catálogo: {lid}")
@@ -233,6 +260,12 @@ errors = 0
 for dt, m in finished:
     mid = m["id"]
     old = records.get(mid, {})
+    details = old.get("details") or {}
+    missing_core = [key for key in ("shots", "stats", "advanced") if details.get(key) is None]
+    if not missing_core:
+        if old.get("analysisVersion", 0) < 3:
+            records[mid] = {**old, "details": details, "analysisVersion": 3}
+        continue
     last = old.get("lastFetched")
     retry = True
     if last:
@@ -240,18 +273,12 @@ for dt, m in finished:
             retry = (TODAY - datetime.datetime.fromisoformat(last.replace("Z","+00:00"))).total_seconds() > 86400
         except Exception:
             retry = True
-    if last and not retry and old.get("analysisVersion", 0) >= 2:
-        continue
-    if old.get("analysisVersion", 0) >= 2 and all(old.get("details", {}).get(k) is not None for k in ("shots","stats","advanced","events")):
+    if last and not retry and old.get("analysisVersion", 0) >= 3:
         continue
     if updated >= MAX_ENRICH:
         break
-    details = old.get("details", {})
-    for key, suffix in [
-        ("shots","shots"), ("stats","stats"), ("advanced","advanced"),
-        ("match",""), ("events","events")
-    ]:
-        if details.get(key):
+    for key, suffix in (("shots","shots"), ("stats","stats"), ("advanced","advanced")):
+        if details.get(key) is not None:
             continue
         try:
             details[key] = api(f"/matches/{mid}/{suffix}", optional=True)
@@ -266,61 +293,10 @@ for dt, m in finished:
         "status": m.get("status"), "score_home": m.get("score_home"),
         "score_away": m.get("score_away"), "details": details,
         "context": old.get("context", {}),
-        "analysisVersion": 2,
+        "analysisVersion": 3,
         "lastFetched": TODAY.isoformat()
     }
     updated += 1
-
-# Player-level endpoints add minutes, goals, assists, xG/xA, duels, defensive work,
-# per-half contributions, momentum, heatmaps and pass-network structure.
-# They are limited to 15 recent matches per run to stay comfortably below the
-# documented 15,000-request/day free allowance.
-player_updates = 0
-for dt, m in finished:
-    if dt < TODAY - datetime.timedelta(days=PLAYER_LOOKBACK_DAYS):
-        continue
-    if player_updates >= MAX_PLAYER_ENRICH:
-        break
-    mid = m["id"]
-    old = records.get(mid, {})
-    details = old.get("details") or {}
-    fetched = old.get("playerDetailsFetchedAt")
-    if fetched:
-        try:
-            age = (TODAY - datetime.datetime.fromisoformat(fetched.replace("Z","+00:00"))).total_seconds()
-            retry_window = 6 * 3600 if old.get("playerDetailsRetry") else 30 * 86400
-            if age < retry_window:
-                continue
-        except Exception:
-            pass
-    endpoints = [
-        ("players", "players"),
-        ("advancedPlayers", "advanced/players"),
-        ("playerHalves", "players/halves"),
-        ("momentum", "momentum"),
-        ("heatmaps", "heatmaps"),
-        ("passNetwork", "advanced/network"),
-        ("passNetworkFull", "advanced/network/full"),
-    ]
-    player_details_failed = False
-    for key, suffix in endpoints:
-        if details.get(key) is not None:
-            continue
-        try:
-            details[key] = api(f"/matches/{mid}/{suffix}", optional=True)
-        except Exception as exc:
-            errors += 1
-            player_details_failed = True
-            print(f"Falha opcional {mid}/{suffix}: {exc}")
-            details[key] = None
-    records[mid] = {
-        **old,
-        "details": details,
-        "playerDetailsFetchedAt": TODAY.isoformat(),
-        "playerDetailsVersion": 1,
-        "playerDetailsRetry": player_details_failed,
-    }
-    player_updates += 1
 
 # Build rolling team indicators from shot-level xG, retaining the ten latest matches.
 team_games = {}
@@ -750,302 +726,6 @@ for tid, obj in team_games.items():
         "sample": games
     }
 
-# Momentum: valores positivos favorecem a equipa da casa e negativos a visitante.
-momentum_by_team = {}
-for rec in records.values():
-    if str(rec.get("status","")).lower() not in ("finished","ft","full_time"):
-        continue
-    points = ((rec.get("details") or {}).get("momentum") or {}).get("points",[])
-    if not isinstance(points,list) or not points:
-        continue
-    home = rec.get("home_team") or {}
-    away = rec.get("away_team") or {}
-    home_id, away_id = home.get("id"), away.get("id")
-    if not home_id or not away_id:
-        continue
-    values = [float(p["value"]) for p in points if isinstance(p,dict) and isinstance(p.get("value"),(int,float))]
-    total = sum(abs(v) for v in values)
-    if total <= 0:
-        continue
-    home_share = 100*sum(max(v,0) for v in values)/total
-    away_share = 100-home_share
-    for tid, share in ((home_id,home_share),(away_id,away_share)):
-        bucket = momentum_by_team.setdefault(tid,[])
-        bucket.append(share)
-for tid, values in momentum_by_team.items():
-    if tid in teams:
-        teams[tid]["momentumMatches"] = len(values)
-        teams[tid]["momentumControlPct"] = round(sum(values)/len(values),2)
-
-# Pass network e heatmaps: estrutura de circulação e zonas de ação, sem inferir
-# automaticamente que centralização significa qualidade ou domínio.
-network_by_team = {}
-heatmap_by_team = {}
-for rec in records.values():
-    if str(rec.get("status","")).lower() not in ("finished","ft","full_time"):
-        continue
-    details = rec.get("details") or {}
-    network_full = details.get("passNetworkFull") or {}
-    network_data = network_full if network_full.get("networks") else (details.get("passNetwork") or {})
-    for network in network_data.get("networks",[]) if isinstance(network_data,dict) else []:
-        team = network.get("team") or {}
-        tid = team.get("id")
-        if not tid:
-            continue
-        bucket = network_by_team.setdefault(tid,{"matches":0,"fullMatches":0,"centralization":[],"hubVotes":{},"hubStrength":[]})
-        bucket["matches"] += 1
-        if network_full.get("networks"):
-            bucket["fullMatches"] += 1
-        central = network.get("centralization")
-        if isinstance(central,(int,float)):
-            bucket["centralization"].append(float(central))
-        nodes = network.get("nodes") or []
-        if nodes:
-            hub = max(nodes,key=lambda node:node.get("strength") if isinstance(node.get("strength"),(int,float)) else -1)
-            player = hub.get("player") or {}
-            name = player.get("name")
-            if name:
-                bucket["hubVotes"][name] = bucket["hubVotes"].get(name,0)+1
-            if isinstance(hub.get("strength"),(int,float)):
-                bucket["hubStrength"].append(float(hub["strength"]))
-    heatmap_data = details.get("heatmaps") or {}
-    grid = heatmap_data.get("grid") or {}
-    frame = grid.get("frame")
-    for team_heatmap in heatmap_data.get("teams",[]) if isinstance(heatmap_data,dict) else []:
-        team = team_heatmap.get("team") or {}
-        tid = team.get("id")
-        cells = team_heatmap.get("cells") or []
-        if not tid or frame not in ("acting_ltr","home_ltr"):
-            continue
-        total_actions = sum(cell[2] for cell in cells if isinstance(cell,list) and len(cell)>=3 and isinstance(cell[2],(int,float)))
-        if total_actions <= 0:
-            continue
-        side = team_heatmap.get("side")
-        def in_attacking_third(cell):
-            if not isinstance(cell,list) or len(cell)<3:
-                return False
-            x = cell[0]
-            attacking_x = x if frame == "acting_ltr" or side == "home" else (15-x)
-            return attacking_x >= 11
-        attacking_actions = sum(cell[2] for cell in cells if in_attacking_third(cell))
-        bucket = heatmap_by_team.setdefault(tid,{"matches":0,"attackingThirdPct":[]})
-        bucket["matches"] += 1
-        bucket["attackingThirdPct"].append(100*attacking_actions/total_actions)
-for tid, bucket in network_by_team.items():
-    if tid not in teams:
-        continue
-    hubs = bucket["hubVotes"]
-    teams[tid]["passNetworkMatches"] = bucket["matches"]
-    teams[tid]["passNetworkFullMatches"] = bucket["fullMatches"]
-    teams[tid]["passNetworkCentralization"] = round(sum(bucket["centralization"])/len(bucket["centralization"]),3) if bucket["centralization"] else None
-    teams[tid]["passNetworkHub"] = max(hubs,key=hubs.get) if hubs else None
-    teams[tid]["passNetworkHubMatches"] = hubs.get(teams[tid]["passNetworkHub"],0) if hubs else 0
-    teams[tid]["passNetworkHubStrength"] = round(sum(bucket["hubStrength"])/len(bucket["hubStrength"]),2) if bucket["hubStrength"] else None
-for tid, bucket in heatmap_by_team.items():
-    if tid not in teams:
-        continue
-    teams[tid]["heatmapMatches"] = bucket["matches"]
-    teams[tid]["heatmapAttackingThirdPct"] = round(sum(bucket["attackingThirdPct"])/len(bucket["attackingThirdPct"]),2) if bucket["attackingThirdPct"] else None
-
-# Perfis individuais recentes. Só agrega métricas padronizadas da API e normaliza por 90 minutos.
-# Não interpreta ausência de estatística como zero nem assume titularidade.
-def numeric_stat(obj, aliases):
-    def as_number(value):
-        if isinstance(value,(int,float)) and not isinstance(value,bool):
-            return float(value)
-        if isinstance(value,dict):
-            for child in ("value","total","count"):
-                candidate=value.get(child)
-                if isinstance(candidate,(int,float)) and not isinstance(candidate,bool):
-                    return float(candidate)
-        return None
-    if isinstance(obj,dict):
-        stat_key=obj.get("key")
-        if stat_key is not None and str(stat_key).lower().replace("_","").replace(" ","") in aliases:
-            found=as_number(obj.get("value"))
-            if found is not None:
-                return found
-        for key,value in obj.items():
-            normalized=str(key).lower().replace("_","").replace(" ","")
-            if normalized in aliases:
-                found=as_number(value)
-                if found is not None:
-                    return found
-        for value in obj.values():
-            found=numeric_stat(value,aliases)
-            if found is not None:
-                return found
-    elif isinstance(obj,list):
-        for value in obj:
-            found=numeric_stat(value,aliases)
-            if found is not None:
-                return found
-    return None
-
-player_acc = {}
-player_cutoff = TODAY - datetime.timedelta(days=PLAYER_LOOKBACK_DAYS)
-for rec in records.values():
-    if str(rec.get("status","")).lower() not in ("finished","ft","full_time"):
-        continue
-    match_date = parse_dt(rec.get("time_utc"))
-    if not match_date or match_date.date() < player_cutoff.date():
-        continue
-    details = rec.get("details") or {}
-    advanced_players = details.get("advancedPlayers") or {}
-    adv_rows = advanced_players.get("players", []) if isinstance(advanced_players,dict) else []
-    raw_players = details.get("players") or []
-    if isinstance(raw_players,dict):
-        raw_players = raw_players.get("players") or []
-    raw_by_id = {}
-    for raw_row in raw_players if isinstance(raw_players,list) else []:
-        raw_player = raw_row.get("player") or {}
-        if raw_player.get("id"):
-            raw_by_id[raw_player["id"]] = raw_row
-
-    half_by_id = {}
-    for half_row in unwrap_list(details.get("playerHalves") or {}, "players"):
-        half_player = half_row.get("player") or {}
-        half_id = half_player.get("id")
-        if not half_id:
-            continue
-        half_team = half_row.get("team_id")
-        key = str(half_id)+":"+str(half_team or "")
-        half_bucket = half_by_id.setdefault(key,{})
-        for period in half_row.get("periods",[]) or []:
-            label = str(period.get("period") or "").lower().replace("_","").replace(" ","")
-            stats = period.get("stats") or []
-            if label == "firsthalf":
-                half_bucket["firstHalfMinutes"] = numeric_stat(stats,{"minutes","minutesplayed"})
-                half_bucket["firstHalfGoals"] = numeric_stat(stats,{"goals"})
-                half_bucket["firstHalfAssists"] = numeric_stat(stats,{"assists"})
-                half_bucket["firstHalfXg"] = numeric_stat(stats,{"expectedgoals","xg"})
-            elif label == "secondhalf":
-                half_bucket["secondHalfMinutes"] = numeric_stat(stats,{"minutes","minutesplayed"})
-                half_bucket["secondHalfGoals"] = numeric_stat(stats,{"goals"})
-                half_bucket["secondHalfAssists"] = numeric_stat(stats,{"assists"})
-                half_bucket["secondHalfXg"] = numeric_stat(stats,{"expectedgoals","xg"})
-
-    goals_by_id = {}
-    for event in unwrap_list(details.get("events") or {}, "events"):
-        event_player = event.get("player") or {}
-        event_type = str(event.get("event_type") or event.get("type") or "").lower()
-        if event_player.get("id") and event_type in ("goal","goal_scored") and not event.get("is_own_goal"):
-            pid=event_player["id"]
-            goals_by_id[pid] = goals_by_id.get(pid,0) + 1
-
-    shots_by_id = {}
-    for period in unwrap_list(details.get("shots") or {}, "periods"):
-        period_name=str(period.get("period") or "").lower()
-        for shot in period.get("shots", []):
-            shot_player = shot.get("player") or {}
-            pid = shot_player.get("id")
-            if not pid:
-                continue
-            bucket = shots_by_id.setdefault(pid,{"xg":0.0,"shots":0,"onTarget":0,"firstHalfXg":0.0,"secondHalfXg":0.0})
-            xg_value=float(shot.get("expected_goals") or 0)
-            bucket["xg"] += xg_value
-            bucket["shots"] += 1
-            if shot.get("is_on_target") is True:
-                bucket["onTarget"] += 1
-            if period_name in ("firsthalf","first_half"):
-                bucket["firstHalfXg"] += xg_value
-            elif period_name in ("secondhalf","second_half"):
-                bucket["secondHalfXg"] += xg_value
-
-    rows_by_id = {}
-    for adv_row in adv_rows if isinstance(adv_rows,list) else []:
-        adv_player = adv_row.get("player") or {}
-        if adv_player.get("id"):
-            rows_by_id[adv_player["id"]] = adv_row
-    for pid, raw_row in raw_by_id.items():
-        rows_by_id.setdefault(pid,{"player":raw_row.get("player") or {},"team_id":raw_row.get("team_id")})
-
-    for pid, row in rows_by_id.items():
-        player = row.get("player") or {}
-        raw = raw_by_id.get(pid) or {}
-        raw_player = raw.get("player") or {}
-        raw_stats = raw.get("stats") or []
-        minutes = row.get("minutes_played")
-        if not isinstance(minutes,(int,float)):
-            minutes = numeric_stat(raw_stats,{"minutes","minutesplayed","appearancesminutes"})
-        if not isinstance(minutes,(int,float)) or minutes <= 0:
-            continue
-        passing = row.get("passing") or {}
-        carrying = row.get("carrying") or {}
-        creation = row.get("creation") or {}
-        defending = row.get("defending") or {}
-        possession_value = row.get("possession_value") or {}
-        goalkeeping = row.get("goalkeeping") or {}
-        shot = shots_by_id.get(pid) or {}
-        team_id = row.get("team_id") or raw.get("team_id")
-        profile_key = str(pid) + ":" + str(team_id or "")
-        halves = half_by_id.get(profile_key,{})
-        metrics = {
-            "minutes":float(minutes),
-            "goals":goals_by_id.get(pid, numeric_stat(raw_stats,{"goals"}) or 0),
-            "assists":numeric_stat(raw_stats,{"assists","goalassists"}) or 0,
-            "xg":shot.get("xg",numeric_stat(raw_stats,{"expectedgoals","xg"})),
-            "shots":shot.get("shots",numeric_stat(raw_stats,{"totalshots","shots"})),
-            "shotsOnTarget":shot.get("onTarget",numeric_stat(raw_stats,{"shotsontarget","shotsontargettotal"})),
-            "xag":creation.get("xag",numeric_stat(raw_stats,{"expectedassists","xa"})),
-            "xgChain":creation.get("xg_chain"),
-            "xgBuildup":creation.get("xg_buildup"),
-            "sca":creation.get("sca"),
-            "gca":creation.get("gca"),
-            "keyPasses":passing.get("key_passes",numeric_stat(raw_stats,{"keypasses"})),
-            "progressivePasses":passing.get("progressive_passes"),
-            "progressiveCarries":carrying.get("progressive_carries"),
-            "xt":possession_value.get("xt_total"),
-            "vaep":possession_value.get("vaep_total"),
-            "tackles":defending.get("tackles",numeric_stat(raw_stats,{"tackles"})),
-            "interceptions":defending.get("interceptions",numeric_stat(raw_stats,{"interceptions"})),
-            "aerialsWon":defending.get("aerials_won",numeric_stat(raw_stats,{"aerialswon"})),
-            "duelsWon":defending.get("duels_won",numeric_stat(raw_stats,{"duelswon","duelwon"})),
-            "claims":goalkeeping.get("claims"),
-            "claimRate":goalkeeping.get("claim_rate"),
-            "sweeperActions":goalkeeping.get("sweeper_actions"),
-            "distributions":goalkeeping.get("distributions"),
-            "launches":goalkeeping.get("launches"),
-            "launchPct":goalkeeping.get("launch_pct"),
-            "averagePassLength":goalkeeping.get("avg_pass_length"),
-            "distributionAccuracy":goalkeeping.get("distribution_accuracy"),
-            **halves
-        }
-        profile = player_acc.setdefault(profile_key, {
-            "id":pid,"name":player.get("name") or raw_player.get("name"),
-            "imageUrl":raw_player.get("image_url") or player.get("image_url"),
-            "positionId":raw_player.get("position_id") or player.get("position_id"),
-            "teamId":team_id,"matches":0,"minutes":0.0,
-            "totals":{},"available":{},"halves":{}
-        })
-        profile["matches"] += 1
-        profile["minutes"] += float(minutes)
-        for key,value in metrics.items():
-            if key == "minutes" or not isinstance(value,(int,float)) or isinstance(value,bool):
-                continue
-            if key.startswith(("firstHalf","secondHalf")):
-                profile["halves"][key] = profile["halves"].get(key,0.0) + float(value)
-            else:
-                profile["totals"][key] = profile["totals"].get(key,0.0) + float(value)
-                profile["available"][key] = profile["available"].get(key,0) + 1
-
-player_profiles = {}
-for profile_key, profile in player_acc.items():
-    pid = profile["id"]
-    minutes = profile["minutes"]
-    totals = profile["totals"]
-    player_profiles[profile_key] = {
-        "id":pid,"name":profile["name"],"imageUrl":profile["imageUrl"],
-        "positionId":profile["positionId"],"teamId":profile["teamId"],
-        "matches":profile["matches"],"minutes":round(minutes),
-        "averageMinutes":round(minutes/profile["matches"],1) if profile["matches"] else None,
-        "statsMatches":profile["available"],
-        "halves":{key:round(value,2) for key,value in profile["halves"].items()},
-        "halvesPerMatch":{key:round(value/profile["matches"],2) for key,value in profile["halves"].items() if profile["matches"]},
-        "per90":{key:round(value/minutes*90,3) for key,value in totals.items() if minutes>0},
-        "totals":{key:round(value,2) for key,value in totals.items()}
-    }
-
 # Classificação atual por competição, calculada apenas com resultados da época corrente.
 current_seasons = {
     LEAGUES[lid]: ((catalog_by_id[lid].get("seasons") or [])[-1])
@@ -1104,10 +784,10 @@ for dt, fixture in upcoming:
 
 # Remove obsolete cached fields from integrations no longer used by FutLab.
 for rec in records.values():
-    rec.pop("lineupFetched", None)
     details = rec.get("details")
     if isinstance(details, dict):
-        details.pop("match", None)
+        for key in OBSOLETE_DETAIL_KEYS:
+            details.pop(key, None)
     ctx = rec.get("context") or {}
     for obsolete in ("apiFootball", "weather", "summary", "h2h", "refereeProfile"):
         ctx.pop(obsolete, None)
@@ -1116,11 +796,11 @@ for rec in records.values():
 out = {
     "source":"PitchAPI", "updatedAt":TODAY.isoformat(),
     "leagueCount":len(LEAGUES), "fixtureCount":len(fixtures),
-    "standings":tables, "playerProfiles":player_profiles,
+    "standings":tables,
     "enrichedMatches":sum(1 for x in records.values() if (x.get("details") or {}).get("shots")),
     "teamCount":len(teams), "teams":teams, "matches":records,
-    "lastRun":{"enriched":updated,"playerDetails":player_updates,"optionalErrors":errors,
-               "finishedCandidates":len(finished),"upcomingCandidates":len(upcoming),"enrichLimit":MAX_ENRICH,"playerEnrichLimit":MAX_PLAYER_ENRICH,"playerLookbackDays":PLAYER_LOOKBACK_DAYS}
+    "lastRun":{"enriched":updated,"optionalErrors":errors,
+               "finishedCandidates":len(finished),"upcomingCandidates":len(upcoming),"enrichLimit":MAX_ENRICH}
 }
 atomic_json(CACHE_PATH, out)
 print(json.dumps(out["lastRun"], ensure_ascii=False))
