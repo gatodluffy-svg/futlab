@@ -23,3 +23,49 @@ MAX_DAILY_REQUESTS = (
 
 if MAX_DAILY_REQUESTS > PROVIDER_DAILY_LIMIT:
     raise RuntimeError("API-Sports daily request budget exceeds provider limit.")
+
+
+def _parse_utc(value):
+    """Parse an ISO timestamp into an aware UTC datetime."""
+    from datetime import datetime, timezone
+    if not value:
+        return None
+    try:
+        parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def should_refresh_fixture_cache(
+    fetched_date, today, upcoming_count, fixtures, status,
+    attempted_at, retry_after, now, empty_retry_hours=6
+):
+    """Avoid treating an empty/uninitialised same-day cache as a successful fetch.
+
+    A valid non-empty cache is reused for the day. An empty cache with upcoming
+    fixtures is retried when it was never successfully checked, or after a
+    bounded interval when the provider genuinely returned no fixtures.
+    Explicit retry-after windows always take precedence.
+    """
+    now_utc = _parse_utc(now)
+    retry_utc = _parse_utc(retry_after)
+    if retry_utc and now_utc and now_utc < retry_utc:
+        return False
+
+    if fetched_date != today:
+        return True
+    if not upcoming_count or (isinstance(fixtures, list) and fixtures):
+        return False
+    if not isinstance(fixtures, list):
+        return True
+    if status not in ("success", "success_empty"):
+        return True
+
+    last_attempt = _parse_utc(attempted_at)
+    if not now_utc or not last_attempt:
+        return True
+    from datetime import timedelta
+    return (now_utc - last_attempt) >= timedelta(hours=empty_retry_hours)

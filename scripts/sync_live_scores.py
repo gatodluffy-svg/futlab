@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Sync live scores from API-Sports with a persistent daily cache and quota cap."""
-import datetime, hashlib, json, os, re, tempfile, unicodedata, urllib.request
+import datetime, json, os, re, tempfile, unicodedata, urllib.request
 from pathlib import Path
 from live_utils import mark_missing_live_matches, store_fixture_stats
 from api_quota import LIVE_FIXTURE_REQUESTS, LIVE_STATS_REQUESTS, MAX_DAILY_REQUESTS
@@ -94,9 +94,9 @@ if CACHE_PATH.exists():
         if not isinstance(cache, dict): cache = {}
     except (OSError, json.JSONDecodeError):
         print("Cache live inválida; reconstruída sem apagar data.json.")
-key_hash = hashlib.sha256(KEY.encode()).hexdigest()
-if cache.get("keyHash") != key_hash:
-    cache = {"keyHash": key_hash}
+# Public cache must never contain a fingerprint derived from an API secret.
+# Keep the existing live snapshot and quota counters intact when credentials rotate.
+cache.pop("keyHash", None)
 if cache.get("quotaDate") != TODAY:
     cache.update({"quotaDate": TODAY, "liveCalls": 0, "statsCalls": 0})
 cache.setdefault("fixtureStats", {})

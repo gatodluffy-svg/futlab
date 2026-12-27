@@ -1,6 +1,6 @@
-import json, os, time, datetime, urllib.request, urllib.parse, urllib.error, unicodedata, re, tempfile, hashlib
+import json, os, time, datetime, urllib.request, urllib.parse, urllib.error, unicodedata, re, tempfile
 from pathlib import Path
-from api_quota import EXTERNAL_ODDS_PREDICTION_LIMIT, EXTERNAL_DAILY_REQUESTS
+from api_quota import EXTERNAL_ODDS_PREDICTION_LIMIT, EXTERNAL_DAILY_REQUESTS, should_refresh_fixture_cache
 
 DATA_PATH = Path("pitchapi-data.json")
 API_FOOTBALL_KEY = os.environ.get("APIFOOTBALL_KEY", "").strip()
@@ -210,14 +210,16 @@ for mid, match in records.items():
         upcoming.append((dt, mid, match))
 upcoming.sort(key=lambda item: item[0])
 
+# Public data must never retain a credential-derived fingerprint.
+api_cache.pop("keyHash", None)
 if not API_FOOTBALL_KEY:
     print("APIFOOTBALL_KEY não configurada: lesões, odds e previsões externas ficam desativadas.")
     print("A integração Open-Meteo também aguarda a cidade do estádio devolvida pelo fornecedor de fixtures.")
+    providers["apiFootball"] = api_cache
+    data["providers"] = providers
+    data["updatedAt"] = NOW.isoformat()
+    atomic_json(DATA_PATH, data)
     raise SystemExit(0)
-key_hash = hashlib.sha256(API_FOOTBALL_KEY.encode("utf-8")).hexdigest()
-if api_cache.get("keyHash") != key_hash:
-    api_cache.pop("blockedUntil",None)
-    api_cache["keyHash"] = key_hash
 blocked_until = parse_dt(api_cache.get("blockedUntil"))
 if blocked_until and NOW < blocked_until:
     print("API-Football em pausa até", blocked_until.isoformat(), "para respeitar autenticação/limites.")
@@ -226,8 +228,15 @@ if blocked_until and NOW < blocked_until:
 # 1) Fixtures API-Football: uma resposta vazia válida é diferente de falha.
 fixture_cache_date = api_cache.get("fixturesFetchedDate")
 fixture_retry_after = parse_dt(api_cache.get("fixturesRetryAfter"))
-refresh_fixtures = fixture_cache_date != TODAY.isoformat() and (
-    not fixture_retry_after or NOW >= fixture_retry_after
+refresh_fixtures = should_refresh_fixture_cache(
+    fixture_cache_date,
+    TODAY.isoformat(),
+    len(upcoming),
+    api_cache.get("fixtures"),
+    api_cache.get("fixturesStatus"),
+    api_cache.get("fixturesAttemptedAt"),
+    api_cache.get("fixturesRetryAfter"),
+    NOW,
 )
 if refresh_fixtures:
     ext_fixtures_new = []
