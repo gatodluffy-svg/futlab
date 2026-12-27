@@ -19,6 +19,39 @@ jobs:
     timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
+      - name: Restaurar cache persistente PitchAPI
+        uses: actions/cache/restore@v4
+        with:
+          path: pitchapi-data.json
+          key: pitchapi-data-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            pitchapi-data-${{ runner.os }}-${{ github.ref_name }}-
+      - name: Recuperar e validar cache PitchAPI
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          cache = Path("pitchapi-data.json")
+          def complete():
+              try:
+                  data = json.loads(cache.read_text(encoding="utf-8"))
+                  return (len(data.get("matches") or {}) >= 500
+                          and len(data.get("teams") or {}) >= 100
+                          and len(data.get("playerProfiles") or {}) >= 1000)
+              except Exception:
+                  return False
+          if not complete():
+              legacy = "d7687bb5e31764ca3cc05b40662f211c449dad6d"
+              print("Cache não encontrada/incompleta; recuperar snapshot histórico.")
+              subprocess.run(["git", "fetch", "--no-tags", "--depth=1", "origin", legacy], check=True)
+              with cache.open("wb") as output:
+                  subprocess.run(["git", "show", f"{legacy}:pitchapi-data.json"], stdout=output, check=True)
+          data = json.loads(cache.read_text(encoding="utf-8"))
+          counts = (len(data.get("matches") or {}), len(data.get("teams") or {}), len(data.get("playerProfiles") or {}))
+          if counts[0] < 500 or counts[1] < 100 or counts[2] < 1000:
+              raise SystemExit(f"Cache PitchAPI incompleta: {counts}")
+          print(f"Cache PitchAPI pronta para os onzes: {counts[0]} jogos, {counts[1]} equipas, {counts[2]} perfis.")
+          PY
       - name: Sincronizar onzes (de 2 em 2 minutos perto dos jogos)
         env:
           PITCHAPI: ${{ secrets.PITCHAPI }}
