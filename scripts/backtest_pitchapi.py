@@ -2,7 +2,7 @@ import json, math
 from pathlib import Path
 
 SOURCE = Path("pitchapi-data.json")
-OUTPUT = Path("pitchapi-backtest.json")
+OUTPUT = Path("pitchapi-baseline.json")
 
 def metric(stats, period_name, key, side):
     for period in (stats or {}).get("periods", []):
