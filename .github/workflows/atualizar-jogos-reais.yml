@@ -1,5 +1,8 @@
 name: Atualizar FutLab com jogos reais
 on:
+  push:
+    paths:
+      - '.github/workflows/atualizar-jogos-reais.yml'
   workflow_dispatch:
   schedule:
     - cron: "0 */6 * * *"
