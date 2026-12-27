@@ -120,8 +120,7 @@ def pause_for_quota(path, wait, cause=None):
     print(
         f"PitchAPI com quota diária até {until.isoformat()}; "
         f"mantida cache anterior completa ({len(records)} jogos, "
-        f"{len(cache.get('teams') or {})} equipas, "
-        f"{len(cache.get('playerProfiles') or {})} perfis)."
+        f"{len(cache.get('teams') or {})} equipas)."
     )
     raise SystemExit(0)
 
