@@ -3,7 +3,6 @@ from pathlib import Path
 
 DATA_PATH = Path("pitchapi-data.json")
 API_FOOTBALL_KEY = os.environ.get("APIFOOTBALL_KEY", "").strip()
-API_FOOTBALL_PROXY = os.environ.get("APIFOOTBALL_PROXY", "").strip()
 API_FOOTBALL_DISABLED = False
 API_FOOTBALL_BASE = "https://v3.football.api-sports.io"
 OPEN_METEO_GEO = "https://geocoding-api.open-meteo.com/v1/search"
@@ -11,7 +10,7 @@ OPEN_METEO_FORECAST = "https://api.open-meteo.com/v1/forecast"
 NOW = datetime.datetime.now(datetime.timezone.utc)
 TODAY = NOW.date()
 LOOKAHEAD_DAYS = 7
-MAX_ODDS_AND_PREDICTIONS = 30
+MAX_ODDS_AND_PREDICTIONS = 12
 API_FOOTBALL_DELAY = 6.2  # Free tier: 10 requests/minute.
 LEAGUES = {
     "Premier League": (39, "GB"),
@@ -80,7 +79,7 @@ def api_football(endpoint, params):
     headers = {"x-apisports-key": API_FOOTBALL_KEY, "Accept": "application/json", "User-Agent": "FutLab/1.0"}
     for attempt in range(1):
         try:
-            payload = get_json(url, headers=headers, proxy=API_FOOTBALL_PROXY)
+            payload = get_json(url, headers=headers)
             time.sleep(API_FOOTBALL_DELAY)
             if payload.get("errors"):
                 print("API-Football devolveu erros em", endpoint, ":", str(payload["errors"])[:240])
@@ -187,10 +186,6 @@ upcoming.sort(key=lambda item: item[0])
 if not API_FOOTBALL_KEY:
     print("APIFOOTBALL_KEY não configurada: lesões, odds e previsões externas ficam desativadas.")
     print("A integração Open-Meteo também aguarda a cidade do estádio devolvida pelo fornecedor de fixtures.")
-    raise SystemExit(0)
-if not API_FOOTBALL_PROXY:
-    print("API-Football mantida desativada: configure APIFOOTBALL_PROXY com egress estático dedicado antes de usar a chave.")
-    print("O fornecedor alerta para bloqueios/suspensões em IPs partilhados; não enviamos a chave diretamente do runner partilhado.")
     raise SystemExit(0)
 key_hash = hashlib.sha256(API_FOOTBALL_KEY.encode("utf-8")).hexdigest()
 if api_cache.get("keyHash") != key_hash:
@@ -307,8 +302,8 @@ if refresh_injuries and mapped:
     api_cache["injuriesFetchedAt"] = NOW.isoformat()
 
 # 3) Odds and an independent external prediction benchmark. Both are cached for
-# 24h. Worst-case budget: 18 league/fixture/team calls + 3 injury batches +
-# 30 odds + 30 predictions = 81 requests/day (below the free 100/day allowance).
+# 24h. Conservative maximum: 18 league/fixture/team calls + up to 3 injury batches +
+# 12 odds + 12 predictions = 45 API-Sports calls/day for this enrichment job.
 for dt, mid, match in upcoming:
     ext = mapped.get(mid)
     if not ext:
@@ -429,5 +424,5 @@ print(json.dumps({
     "coverageLeagues":len(api_cache.get("coverage") or {}),
     "weatherPlaces":len(weather_cache.get("places") or {}),
     "oddsAndPredictionsLimit":MAX_ODDS_AND_PREDICTIONS,
-    "estimatedApiFootballDailyRequestCeiling":81
+    "estimatedApiFootballDailyRequestCeiling":45
 }, ensure_ascii=False))
