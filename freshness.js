@@ -6,7 +6,7 @@
   const LINEUPS_STALE_MS = 3 * 60 * 60 * 1000;
   const CHECK_MS = 5 * 60 * 1000;
   const LIVE_STALE_MS = 60 * 60 * 1000;
-  const LIVE_STATUSES = ["1H", "HT", "2H", "ET", "BT", "LIVE", "P", "SUSP"];
+  const LIVE_STATUSES = ["1H", "HT", "2H", "ET", "BT", "LIVE", "P", "SUSP", "INT"];
   const sessionPredictionAt = new Date();
   const fmt = value => {
     if (!value) return "indisponível";
