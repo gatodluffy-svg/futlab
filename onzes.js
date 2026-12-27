@@ -71,28 +71,29 @@
     const confirmed = match.home.confirmed && match.away.confirmed;
     const cached = match.source === "PitchAPI cache";
     const checkedTime = Date.parse(match.checkedAt || "");
-    const cachedOld = cached && !confirmed &&
-      (!Number.isFinite(checkedTime) || Date.now() - checkedTime > 3 * 60 * 60 * 1000);
+    const checkedAge = Date.now() - checkedTime;
+    const stalePrediction = !confirmed &&
+      (!Number.isFinite(checkedTime) || checkedAge > 3 * 60 * 60 * 1000 || checkedAge < -5 * 60 * 1000);
     const time = Number.isFinite(checkedTime)
       ? new Date(checkedTime).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })
       : "hora indisponível";
     const heading = confirmed ? "Onze inicial confirmado"
       : cached ? "Onze previsto em cache" : "Onze previsto, ainda não oficial";
     block.appendChild(el("strong", "", heading + " · " + time));
-    if (cachedOld) {
+    if (stalePrediction) {
       block.appendChild(el("p", "aviso",
-        "Previsão guardada em cache há mais de 3 horas. A quota da API impediu uma atualização recente; este onze pode já não corresponder às escolhas atuais."));
+        "Esta previsão não foi atualizada há mais de 3 horas (ou tem uma data inválida). Pode já não corresponder às escolhas atuais."));
     }
     const h = compare(home, match.home, match.usual?.home), a = compare(away, match.away, match.usual?.away);
     const rotated = [[home, h.missing], [away, a.missing]].filter(x => x[1] >= 3).map(x => x[0]);
     const known = match.usual?.home?.players.length && match.usual?.away?.players.length;
     const assessment = rotated.length
       ? "Cuidado: " + rotated.join(" e ") + " muda vários titulares. O TOP 3 não conta com isso e é menos fiável."
-      : cachedOld
+      : stalePrediction
         ? "Como esta previsão está antiga, não é possível avaliar a rotação atual nem validar o TOP 3 com estes onzes."
         : known ? "Os onzes são próximos do habitual: não há aqui motivo extra para desconfiar do TOP 3."
           : "Não dá para avaliar se este onze muda o TOP 3.";
-    block.appendChild(el("p", rotated.length || cachedOld ? "aviso" : "", assessment));
+    block.appendChild(el("p", rotated.length || stalePrediction ? "aviso" : "", assessment));
     const details = el("details");
     details.open = open;
     details.appendChild(el("summary", "", "Ver os dois onzes"));
