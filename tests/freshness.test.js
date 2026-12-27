@@ -29,7 +29,6 @@ function pitch(overrides = {}) {
     source: "PitchAPI",
     updatedAt: recent(53),
     teams: { home: {}, away: {} },
-    playerProfiles: { player1: {} },
     matches: { fixture1: {} },
     ...overrides
   };
