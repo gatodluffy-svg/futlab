@@ -1,7 +1,7 @@
 """Onzes iniciais perto da hora dos jogos (PitchAPI). Escreve lineups.json.
 
 Uso: python3 scripts/sync_lineups.py [--watch]
---watch: repete de 2 em 2 minutos enquanto houver jogos a começar, e publica só quando algo muda.
+--watch: reavalia onzes em intervalos limitados pela proximidade do jogo, e publica só quando necessário.
 """
 import datetime as dt, json, os, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
@@ -15,6 +15,9 @@ HOT_AFTER = dt.timedelta(minutes=20)
 SOON = dt.timedelta(hours=36)    # onzes previstos, atualizados com menos frequência
 SHOW_AFTER = dt.timedelta(hours=4)
 MAX_SECONDS = 2 * 3600 + 50 * 60
+REFRESH_FAR = dt.timedelta(minutes=30)       # jogos a mais de 90 minutos
+REFRESH_NEAR = dt.timedelta(minutes=10)      # jogos entre 20 e 90 minutos
+REFRESH_KICKOFF = dt.timedelta(minutes=5)    # últimos 20 minutos e início do jogo
 
 now = lambda: dt.datetime.now(dt.timezone.utc)
 
@@ -94,6 +97,44 @@ def quota_pause_active(cache, at=None):
         return current < until
     except (TypeError, ValueError):
         return False
+
+
+
+def lineup_refresh_interval(start_delta):
+    """Minimum wait between unconfirmed lineup requests for the same fixture."""
+    if start_delta > dt.timedelta(minutes=90):
+        return REFRESH_FAR
+    if start_delta > dt.timedelta(minutes=20):
+        return REFRESH_NEAR
+    return REFRESH_KICKOFF
+
+
+def should_refresh_lineup(entry, start, at=None):
+    """Rate-limit lineup refreshes while keeping confirmed lineups immutable."""
+    current = at or now()
+    if not isinstance(entry, dict):
+        return True
+    confirmed = bool((entry.get("home") or {}).get("confirmed")) and bool(
+        (entry.get("away") or {}).get("confirmed")
+    )
+    if confirmed:
+        return False
+
+    try:
+        checked_at = parse(entry.get("checkedAt")) if entry.get("checkedAt") else None
+        if checked_at and checked_at.tzinfo is None:
+            checked_at = checked_at.replace(tzinfo=dt.timezone.utc)
+    except (TypeError, ValueError):
+        checked_at = None
+
+    elapsed = current - checked_at if checked_at else None
+    stale = elapsed is None or elapsed > dt.timedelta(hours=3) or elapsed < -dt.timedelta(minutes=5)
+    hot = -HOT_AFTER <= start - current <= HOT_BEFORE
+    if not (hot or (stale and start > current)):
+        return False
+    if elapsed is None or elapsed < dt.timedelta(0):
+        return True
+    return elapsed >= lineup_refresh_interval(start - current)
 
 
 def lineup_entry_from_cache(fixture, cache_updated_at=None):
@@ -258,12 +299,7 @@ def run_once():
             and bool((entry.get("home") or {}).get("confirmed"))
             and bool((entry.get("away") or {}).get("confirmed"))
         )
-        try:
-            checked_at = parse(entry["checkedAt"]) if entry and entry.get("checkedAt") else None
-        except (TypeError, ValueError):
-            checked_at = None
-        stale = not checked_at or (t - checked_at) > dt.timedelta(hours=3)
-        needs_refresh = (hot and not confirmed) or (stale and start > t)
+        needs_refresh = should_refresh_lineup(entry, start, t)
         if needs_refresh and not quota_paused:
             raw = api(f"/matches/{mid}/lineups")
             checked += 1
@@ -331,4 +367,4 @@ if __name__ == "__main__":
             publish()
         if "--watch" not in sys.argv or next_start is None or time.time() - started > MAX_SECONDS:
             break
-        time.sleep(120 if next_start <= dt.timedelta(minutes=90) else 600)
+        time.sleep(300 if next_start <= dt.timedelta(minutes=90) else 600)
