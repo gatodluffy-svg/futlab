@@ -95,12 +95,24 @@
       checklist.className="pitch-xg-note";
       checklist.textContent="Checklist: forma, golos, xG/xGA, remates, xGOT, xG da 1.ª parte, casa/fora, força relativa (Elo) e descanso observado. Alinhamentos são usados como contexto e só são chamados confirmados quando a API o indica. Lesões/suspensões e odds: sem fonte ligada. Calibração: consultar a amostra de backtest quando disponível.";
       panel.appendChild(checklist);
+      if(backtest){
+        const bt=document.createElement("small");
+        bt.className="pitch-xg-note";
+        bt.textContent=backtest.predictions<backtest.minimumForInterpretation
+          ?"Backtest de referência xG: "+backtest.predictions+" previsões válidas; amostra ainda insuficiente para interpretar métricas."
+          :"Backtest de referência xG: "+backtest.predictions+" previsões · Brier 1X2 "+fmt(backtest.brier1x2)+" · Log loss "+fmt(backtest.logLoss1x2)+". Não representa a calibração do TOP 3 completo.";
+        panel.appendChild(bt);
+      }
       const target=card.querySelector(".top3bets")||card.querySelector("footer")||card;
       target.insertAdjacentElement("afterend",panel);
     });
   }
-  (window.FutLabPitchDataPromise||fetch("pitchapi-data.json",{cache:"no-store"}).then(r=>r.ok?r.json():null)).then(data=>{
+  Promise.all([
+    (window.FutLabPitchDataPromise||fetch("pitchapi-data.json",{cache:"no-store"}).then(r=>r.ok?r.json():null)),
+    fetch("pitchapi-backtest.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)
+  ]).then(([data,backtest])=>{
     if(!data||!data.teams) return;
+    window.FutLabBacktest=backtest;
     Object.values(data.teams).forEach(t=>{if(t.name) byName[norm(t.name)]=t;});
     pitchMatches=data.matches||{};
     window.FutLabTeamStats=byName;
