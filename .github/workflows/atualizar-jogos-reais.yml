@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - '.github/workflows/atualizar-jogos-reais.yml'
+      - '.gitignore'
       - 'scripts/sync_pitchapi.py'
       - 'scripts/api_quota.py'
       - 'merge_live.py'
@@ -25,6 +26,13 @@ jobs:
     steps:
       - name: Obter repositório
         uses: actions/checkout@v4
+      - name: Restaurar cache persistente PitchAPI
+        uses: actions/cache/restore@v4
+        with:
+          path: pitchapi-data.json
+          key: pitchapi-data-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            pitchapi-data-${{ runner.os }}-${{ github.ref_name }}-
       - name: Buscar época atual, histórico anterior e emblemas
         env:
           TOKEN: ${{ secrets.FOOTBALL_DATA_TOKEN }}
@@ -136,6 +144,11 @@ jobs:
         env:
           PITCHAPI: ${{ secrets.PITCHAPI }}
         run: python3 scripts/sync_pitchapi.py
+      - name: Guardar cache persistente PitchAPI
+        uses: actions/cache/save@v4
+        with:
+          path: pitchapi-data.json
+          key: pitchapi-data-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
       - name: Construir snapshot compacto usado pela aplicação
         run: python3 build_app_data.py
       - name: Avaliar baselines walk-forward (PitchAPI e histórico de resultados)
@@ -145,7 +158,6 @@ jobs:
       - name: Guardar dados mantendo atualizações live concorrentes
         run: |
           cp data.json /tmp/futlab-data.json
-          cp pitchapi-data.json /tmp/futlab-pitchapi-data.json
           cp pitchapi-leagues.json /tmp/futlab-pitchapi-leagues.json
           cp pitchapi-backtest.json /tmp/futlab-pitchapi-backtest.json
           cp pitchapi-baseline.json /tmp/futlab-pitchapi-baseline.json
@@ -158,12 +170,11 @@ jobs:
             cp data.json /tmp/futlab-main-data.json
             cp /tmp/futlab-data.json data.json
             python3 merge_live.py data.json /tmp/futlab-main-data.json
-            cp /tmp/futlab-pitchapi-data.json pitchapi-data.json
             cp /tmp/futlab-pitchapi-leagues.json pitchapi-leagues.json
             cp /tmp/futlab-pitchapi-backtest.json pitchapi-backtest.json
             cp /tmp/futlab-pitchapi-baseline.json pitchapi-baseline.json
             cp /tmp/futlab-pitchapi-app.json pitchapi-app.json
-            git add data.json pitchapi-leagues.json pitchapi-data.json pitchapi-backtest.json pitchapi-baseline.json pitchapi-app.json
+            git add data.json pitchapi-leagues.json pitchapi-backtest.json pitchapi-baseline.json pitchapi-app.json
             if git diff --cached --quiet; then
               echo "Os dados não mudaram; nada para publicar."
               exit 0
