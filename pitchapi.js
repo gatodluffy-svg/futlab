@@ -29,10 +29,10 @@ const norm=s=>{
         return ['not_started','scheduled','upcoming'].includes(status)&&norm(m.home_team?.name)===norm(names[0])&&norm(m.away_team?.name)===norm(names[1]);
       });
       // Mostrar sempre o painel e a checklist, mesmo quando não há dados para uma das equipas.
-      const panel=document.createElement("section");
-      panel.className="pitch-xg-panel";
-      const title=document.createElement("strong");
-      title.textContent="Contexto estatístico · PitchAPI";
+      const panel=document.createElement("details");
+      panel.className="pitch-xg-panel pitch-data-details";
+      const title=document.createElement("summary");
+      title.textContent="Ver análise estatística completa e contexto do jogo";
       panel.appendChild(title);
       const grid=document.createElement("div");
       grid.className="pitch-xg-grid";
