@@ -2,6 +2,7 @@ name: Validar código FutLab
 on:
   push:
     paths:
+      - 'tests/*.js'
       - 'bets.js'
       - 'pitchapi.js'
       - 'index.html'
