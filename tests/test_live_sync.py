@@ -40,6 +40,7 @@ class AppSnapshotTests(unittest.TestCase):
         self.assertNotIn("weather", context)
         self.assertIsNone(snapshot["matches"]["fixture"]["details"]["lineups"])
         self.assertNotIn("providerStatus", snapshot)
+        self.assertNotIn("playerProfiles", snapshot)
 
 
 class FixtureStatsCacheTests(unittest.TestCase):
