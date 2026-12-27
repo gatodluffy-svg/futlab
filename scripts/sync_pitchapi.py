@@ -417,7 +417,13 @@ for tid, obj in team_games.items():
     weighted_form = [(form_points[outcome(g)], i+1) for i,g in enumerate(recent5) if g["goalsFor"] is not None and g["goalsAgainst"] is not None]
     weighted_form_score = round(sum(v*w for v,w in weighted_form)/sum(w for _,w in weighted_form),2) if weighted_form else None
     recent_cutoff = TODAY - datetime.timedelta(days=14)
-    games_last_14 = sum(1 for g in games if g.get("date") and datetime.datetime.fromisoformat(g["date"].replace("Z","+00:00")) >= recent_cutoff)
+    games_last_14 = 0
+    for g in games:
+        try:
+            if g.get("date") and datetime.datetime.fromisoformat(g["date"].replace("Z","+00:00")) >= recent_cutoff:
+                games_last_14 += 1
+        except (TypeError, ValueError):
+            pass
     home_games = [g for g in games if g["home"]]
     away_games = [g for g in games if not g["home"]]
     last5 = valid[-5:]
@@ -556,7 +562,7 @@ for rec in records.values():
     bucket = referee_totals.setdefault(referee_name, {"matches":0,"yellowCards":0,"redCards":0,"penalties":0})
     bucket["matches"] += 1
     for event in events:
-        kind = str(event.get("type") or event.get("event_type") or event.get("kind") or "").lower().replace("_","")
+        kind = str(event.get("type") or event.get("event_type") or event.get("kind") or "").lower().replace("_","").replace(" ","").replace("-","")
         if kind in ("yellowcard","yellow"):
             bucket["yellowCards"] += 1
         elif kind in ("redcard","red"):
