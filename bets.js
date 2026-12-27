@@ -15,6 +15,10 @@ function getTeam(name){
  const all=g.FutLabTeamStats||{};
  return all[norm(name)]||Object.values(all).find(t=>norm(t.name)===norm(name))||null;
 }
+function daysBetween(dateA,dateB){
+ const a=Date.parse(dateA),b=Date.parse(dateB);
+ return Number.isFinite(a)&&Number.isFinite(b)?Math.max(0,(a-b)/86400000):null;
+}
 function statsModel(match,p){
  const h=getTeam(match.home),a=getTeam(match.away);
  if(!h||!a||!finite(h.xgFor)||!finite(a.xgFor)||!finite(h.xgAgainst)||!finite(a.xgAgainst)||(h.matches||0)<3||(a.matches||0)<3)return null;
@@ -25,8 +29,17 @@ function statsModel(match,p){
  const aAttack=aVenue&&finite(aVenue.xgFor)?aVenue.xgFor:a.xgFor;
  const hDef=hVenue&&finite(hVenue.xgAgainst)?hVenue.xgAgainst:h.xgAgainst;
  if(!finite(hAttack)||!finite(aAttack)||!finite(aDef)||!finite(hDef))return null;
- const rawH=clamp((hAttack+aDef)/2,.15,4.2);
- const rawA=clamp((aAttack+hDef)/2,.15,4.2);
+ // xGOT modera a qualidade da finalização, com um limite para não sobrevalorizar amostras pequenas.
+ const ratio=(got,xg)=>finite(got)&&finite(xg)&&xg>.15?clamp(got/xg,.75,1.25):1;
+ const homeShotQuality=clamp(1+.06*((ratio(h.xgotFor,h.xgFor)-1)+(ratio(a.xgotAgainst,a.xgAgainst)-1))/2,.96,1.04);
+ const awayShotQuality=clamp(1+.06*((ratio(a.xgotFor,a.xgFor)-1)+(ratio(h.xgotAgainst,h.xgAgainst)-1))/2,.96,1.04);
+ let rawH=clamp((hAttack+aDef)/2*homeShotQuality,.15,4.2);
+ let rawA=clamp((aAttack+hDef)/2*awayShotQuality,.15,4.2);
+ // Elo calculado dentro da mesma competição: pequena correção por força dos adversários.
+ const eloDiff=finite(h.elo)&&finite(a.elo)?h.elo-a.elo:0;
+ const eloShift=clamp(eloDiff/400*.08,-.08,.08);
+ rawH=clamp(rawH*(1+eloShift),.15,4.2);
+ rawA=clamp(rawA*(1-eloShift),.15,4.2);
  const sample=Math.min(h.matches||0,a.matches||0);
  const venueFactor=(hVenue&&aVenue)?1:.78;
  const weight=clamp(.28*Math.min(sample/8,1)*venueFactor,.08,.28);
@@ -41,9 +54,19 @@ function statsModel(match,p){
  const base=p.probs.map(Number),sum=base.reduce((x,y)=>x+y,0)||100;
  const probs=base.map((v,i)=>clamp((v/sum*100)*(1-weight)+outcomes[i]*100*weight,0,100));
  const total=probs.reduce((x,y)=>x+y,0)||100;
+ const hFirst=hVenue&&hVenue.matches>=2&&finite(hVenue.xgFirstHalfFor)?hVenue.xgFirstHalfFor:h.xgFirstHalfFor;
+ const aFirst=aVenue&&aVenue.matches>=2&&finite(aVenue.xgFirstHalfFor)?aVenue.xgFirstHalfFor:a.xgFirstHalfFor;
+ const hFirstAgainst=hVenue&&hVenue.matches>=2&&finite(hVenue.xgFirstHalfAgainst)?hVenue.xgFirstHalfAgainst:h.xgFirstHalfAgainst;
+ const aFirstAgainst=aVenue&&aVenue.matches>=2&&finite(aVenue.xgFirstHalfAgainst)?aVenue.xgFirstHalfAgainst:a.xgFirstHalfAgainst;
+ const firstHalfReady=(h.matches>=3&&a.matches>=3&&finite(hFirst)&&finite(aFirst)&&finite(hFirstAgainst)&&finite(aFirstAgainst));
+ const firstHalfLH=firstHalfReady?clamp((hFirst+aFirstAgainst)/2,.05,2.5):lh*.44;
+ const firstHalfLA=firstHalfReady?clamp((aFirst+hFirstAgainst)/2,.05,2.5):la*.44;
+ const restHome=daysBetween(match.date,h.lastPlayed),restAway=daysBetween(match.date,a.lastPlayed);
  return {h,a,lh,la,weight,probs:probs.map(v=>v/total*100),
   over:Number.isFinite(Number(p.over25))?((1-weight)*Number(p.over25)+weight*over):over,
-  btts:Number.isFinite(Number(p.btts))?((1-weight)*Number(p.btts)+weight*btts):btts};
+  btts:Number.isFinite(Number(p.btts))?((1-weight)*Number(p.btts)+weight*btts):btts,
+  firstHalfLH,firstHalfLA,firstHalfSource:firstHalfReady?"xG específico da 1.ª parte":"aproximação de 44% dos golos esperados",
+  eloDiff,restHome,restAway};
 }
 function evidence(t){
  if(!t)return "sem amostra avançada";
