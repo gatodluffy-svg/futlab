@@ -330,6 +330,8 @@ for rec in records.values():
     periods = unwrap_list(shots_data, "periods")
     sums = {home["id"]: {"xg":0.0,"xgot":0.0,"shots":0,"xg_n":0,"xgot_n":0},
             away["id"]: {"xg":0.0,"xgot":0.0,"shots":0,"xg_n":0,"xgot_n":0}}
+    shot_profiles = {home["id"]: {"insideBox":0,"setPiece":0,"fastBreak":0,"headers":0,"penalties":0},
+                     away["id"]: {"insideBox":0,"setPiece":0,"fastBreak":0,"headers":0,"penalties":0}}
     has_shot_feed = bool(periods)
     for period in periods:
         for shot in period.get("shots", []):
@@ -337,6 +339,16 @@ for rec in records.values():
             if tid not in sums:
                 continue
             sums[tid]["shots"] += 1
+            if shot.get("is_inside_box") is True:
+                shot_profiles[tid]["insideBox"] += 1
+            if shot.get("situation") in ("FromCorner","SetPiece","FreeKick","ThrowInSetPiece","Penalty"):
+                shot_profiles[tid]["setPiece"] += 1
+            if shot.get("situation") == "FastBreak":
+                shot_profiles[tid]["fastBreak"] += 1
+            if shot.get("shot_type") == "Header":
+                shot_profiles[tid]["headers"] += 1
+            if shot.get("situation") == "Penalty":
+                shot_profiles[tid]["penalties"] += 1
             if isinstance(shot.get("expected_goals"), (int,float)):
                 sums[tid]["xg"] += shot["expected_goals"]
                 sums[tid]["xg_n"] += 1
@@ -470,6 +482,11 @@ for rec in records.values():
             "shotsOnTargetAgainst": metric("All","ShotsOnTarget",opp_side),
             "shotsOnTargetFor": metric("All","ShotsOnTarget",side),
             "totalShots": metric("All","total_shots",side),
+            "shotsInsideBox": shot_profiles[team["id"]]["insideBox"] if has_shot_feed else None,
+            "setPieceShots": shot_profiles[team["id"]]["setPiece"] if has_shot_feed else None,
+            "fastBreakShots": shot_profiles[team["id"]]["fastBreak"] if has_shot_feed else None,
+            "headerShots": shot_profiles[team["id"]]["headers"] if has_shot_feed else None,
+            "penaltyShots": shot_profiles[team["id"]]["penalties"] if has_shot_feed else None,
             "opponent":opp.get("name"),
             "opponentElo":rating_pair[1-idx],
             "eloBefore":rating_pair[idx],
@@ -577,6 +594,16 @@ for tid, obj in team_games.items():
         "xgAgainstSetPlay": average(games,"xgAgainstSetPlay"),
         "xgOpenPlay": average(games,"xgOpenPlay"),
         "corners": average(games,"corners"),
+        "shotsInsideBoxPerGame": average(games,"shotsInsideBox"),
+        "setPieceShotsPerGame": average(games,"setPieceShots"),
+        "fastBreakShotsPerGame": average(games,"fastBreakShots"),
+        "headerShotsPerGame": average(games,"headerShots"),
+        "penaltyShotsPerGame": average(games,"penaltyShots"),
+        "shotProfileMatches": sum(1 for g in games if isinstance(g.get("shotsInsideBox"),(int,float))),
+        "shotsInsideBoxPct": round(100*sum(g["shotsInsideBox"] for g in games if isinstance(g.get("shotsInsideBox"),(int,float)))/sum(g["totalShots"] for g in games if isinstance(g.get("shotsInsideBox"),(int,float)) and isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0),2) if any(isinstance(g.get("shotsInsideBox"),(int,float)) and isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0 for g in games) else None,
+        "setPieceShotPct": round(100*sum(g["setPieceShots"] for g in games if isinstance(g.get("setPieceShots"),(int,float)))/sum(g["totalShots"] for g in games if isinstance(g.get("setPieceShots"),(int,float)) and isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0),2) if any(isinstance(g.get("setPieceShots"),(int,float)) and isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0 for g in games) else None,
+        "fastBreakShotPct": round(100*sum(g["fastBreakShots"] for g in games if isinstance(g.get("fastBreakShots"),(int,float)))/sum(g["totalShots"] for g in games if isinstance(g.get("fastBreakShots"),(int,float)) and isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0),2) if any(isinstance(g.get("fastBreakShots"),(int,float)) and isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0 for g in games) else None,
+        "headerShotPct": round(100*sum(g["headerShots"] for g in games if isinstance(g.get("headerShots"),(int,float)))/sum(g["totalShots"] for g in games if isinstance(g.get("headerShots"),(int,float)) and isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0),2) if any(isinstance(g.get("headerShots"),(int,float)) and isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0 for g in games) else None,
         "form": "".join(outcome(g) for g in last5),
         "wins": sum(1 for g in last5 if outcome(g)=="V"),
         "draws": sum(1 for g in last5 if outcome(g)=="E"),
