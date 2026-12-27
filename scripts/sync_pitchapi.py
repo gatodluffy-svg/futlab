@@ -450,7 +450,7 @@ for tid, obj in team_games.items():
         "formPointsWeighted": weighted_form_score,
         "gamesLast14Days": games_last_14,
         "conversionRate": round(100*sum(g["goalsFor"] for g in valid if isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0)/sum(g["totalShots"] for g in valid if isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0),2) if any(isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0 for g in valid) else None,
-        "savePct": round(100*sum(g["keeperSaves"] for g in valid if isinstance(g.get("keeperSaves"),(int,float)) and isinstance(g.get("shotsOnTargetAgainst"),(int,float)))/sum(g["keeperSaves"]+g["goalsAgainst"] for g in valid if isinstance(g.get("keeperSaves"),(int,float)) and isinstance(g.get("goalsAgainst"),(int,float)) and g["keeperSaves"]+g["goalsAgainst"]>0),2) if any(isinstance(g.get("keeperSaves"),(int,float)) and isinstance(g.get("goalsAgainst"),(int,float)) and g["keeperSaves"]+g["goalsAgainst"]>0 for g in valid) else None,
+        "savePct": round(100*sum(g["keeperSaves"] for g in valid if isinstance(g.get("keeperSaves"),(int,float)) and isinstance(g.get("shotsOnTargetAgainst"),(int,float)) and g["shotsOnTargetAgainst"]>0)/sum(g["shotsOnTargetAgainst"] for g in valid if isinstance(g.get("keeperSaves"),(int,float)) and isinstance(g.get("shotsOnTargetAgainst"),(int,float)) and g["shotsOnTargetAgainst"]>0),2) if any(isinstance(g.get("keeperSaves"),(int,float)) and isinstance(g.get("shotsOnTargetAgainst"),(int,float)) and g["shotsOnTargetAgainst"]>0 for g in valid) else None,
         "possession": average(games,"possession"),
         "fieldTilt": average(games,"fieldTilt"),
         "finalThirdEntries": average(games,"finalThirdEntries"),
