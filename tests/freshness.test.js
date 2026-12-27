@@ -85,4 +85,20 @@ function pitch(overrides = {}) {
   assert.equal(result.stale.lineups, true);
 }
 
+{
+  const until = new Date(now + 3 * 60 * 60 * 1000).toISOString();
+  const result = summarize(fixture(), lineups(), pitch({ quotaPauseUntil: until }), now);
+  assert.equal(result.stale.pitch, true,
+    "a provider quota pause must be visible even when the cached snapshot is recent");
+  assert.equal(result.counts.pitchQuotaPaused, true);
+  assert.match(result.labels.pitch, /pausa por quota até/);
+  assert.match(result.state, /suspensa por limite de quota/);
+}
+{
+  const result = summarize(fixture(), lineups(), pitch({ quotaPauseUntil: recent(15) }), now);
+  assert.equal(result.stale.pitch, false,
+    "an expired quota pause must not keep the PitchAPI marked as paused");
+  assert.equal(result.counts.pitchQuotaPaused, false);
+}
+
 console.log("Freshness/status regression tests: PASS");
