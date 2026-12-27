@@ -337,7 +337,7 @@ const norm=s=>{
       const prediction=predictionRows[0]?.predictions;
       const predictionRow=document.createElement("small");
       predictionRow.textContent=prediction
-        ?"Modelo independente API-Football (comparação, não combinado): "+(prediction.advice||"sem conselho textual")+"."
+        ?"Modelo independente API-Football (comparação, não combinado): vencedor previsto "+(prediction.winner?.name||"—")+" · probabilidades "+(prediction.percent?.home||"—")+" casa / "+(prediction.percent?.draw||"—")+" empate / "+(prediction.percent?.away||"—")+" fora · "+(prediction.advice||"sem conselho textual")+"."
         :apiFootball.predictionUnavailable?"Previsão externa: "+apiFootball.predictionUnavailable+".":"Previsão externa independente: indisponível.";
       contextBody.appendChild(predictionRow);
       const weather=fixture?.context?.weather;
