@@ -57,7 +57,6 @@
     }).length;
 
     const teamCount = Object.keys(pitchData?.teams || {}).length;
-    const profileCount = Object.keys(pitchData?.playerProfiles || {}).length;
     const pitchMatches = Object.keys(pitchData?.matches || {}).length;
 
     const dataAge = age(data?.updatedAt, now);
@@ -94,8 +93,7 @@
       " jogos na janela · " + confirmedLineups + " confirmados · histórico de " +
       Object.keys(history).length + " equipas · última verificação " + fmt(checkedAt) +
       (staleLineupEntries ? " · " + staleLineupEntries + " previsões antigas" : "");
-    const pitchLabel = "PitchAPI: " + teamCount + " equipas · " +
-      profileCount.toLocaleString("pt-PT") + " perfis · " + pitchMatches +
+    const pitchLabel = "PitchAPI: " + teamCount + " equipas · " + pitchMatches +
       " jogos futuros · snapshot " + fmt(pitchData?.updatedAt) +
       (pitchQuotaPaused ? " · pausa por quota até " + fmt(pitchData.quotaPauseUntil) : "");
 
