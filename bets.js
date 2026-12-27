@@ -88,3 +88,17 @@ function top3(match,p){
 }
 g.FutLabTop3=top3;
 })(window);
+
+(function(){
+ const norm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()
+  .replace(/\b(football club|soccer club|fc|afc|cf|sc|club)\b/g," ")
+  .replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
+ window.FutLabPitchDataPromise=fetch("pitchapi-data.json",{cache:"no-store"})
+  .then(r=>r.ok?r.json():null).then(data=>{
+   if(!data||!data.teams)return null;
+   const byName={};
+   Object.values(data.teams).forEach(t=>{if(t.name)byName[norm(t.name)]=t;});
+   window.FutLabTeamStats=byName;
+   return data;
+  }).catch(()=>null);
+})();
