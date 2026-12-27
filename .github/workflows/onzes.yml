@@ -1,12 +1,8 @@
 name: Onzes iniciais
 on:
-  push:
-    paths:
-      - '.github/workflows/onzes.yml'
-      - 'scripts/sync_lineups.py'
   workflow_dispatch:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "0 */3 * * *"
 permissions:
   contents: write
 concurrency:
@@ -16,7 +12,7 @@ jobs:
   onzes:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 340
+    timeout-minutes: 175
     steps:
       - uses: actions/checkout@v4
       - name: Restaurar cache persistente PitchAPI
