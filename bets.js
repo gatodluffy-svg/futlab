@@ -53,9 +53,10 @@ function evidence(t){
  if(finite(t.goalsFor)&&finite(t.goalsAgainst))bits.push(t.goalsFor.toFixed(1)+" golos marcados e "+t.goalsAgainst.toFixed(1)+" sofridos/jogo");
  return bits.join(", ");
 }
-function top3(match,p){
+function top3(match,p,remember=true){
  if(!match||!p||!Array.isArray(p.probs)||p.probs.length!==3)return [];
  const base=p.probs.map(Number);if(base.some(v=>!Number.isFinite(v)))return [];
+ if(remember){g.__FutLabTop3Records=g.__FutLabTop3Records||{};g.__FutLabTop3Records[norm(match.home)+"|"+norm(match.away)]={match,p};}
  const model=statsModel(match,p),probs=model?model.probs:base;
  const lh=model?model.lh:Number(p.lh||0),la=model?model.la:Number(p.la||0);
  const home=match.home,away=match.away,h=model?.h||getTeam(home),a=model?.a||getTeam(away);
@@ -87,6 +88,23 @@ function top3(match,p){
   .slice(0,3).map((x,i)=>({...x,rank:i+1,prob:Math.round(x.prob*10)/10}));
 }
 g.FutLabTop3=top3;
+g.FutLabRefreshTop3=function(){
+ const records=g.__FutLabTop3Records||{};
+ document.querySelectorAll(".card.match").forEach(card=>{
+  const names=[...card.querySelectorAll(".team-line")].map(el=>el.querySelector("span")?.textContent?.trim()||"");
+  if(names.length<2)return;
+  const rec=records[norm(names[0])+"|"+norm(names[1])];
+  const list=card.querySelector(".top3-list");
+  if(!rec||!list)return;
+  const picks=top3(rec.match,rec.p,false);
+  list.replaceChildren(...picks.map(item=>{
+   const li=document.createElement("li"),row=document.createElement("div"),rank=document.createElement("span"),label=document.createElement("strong"),prob=document.createElement("b"),reason=document.createElement("p");
+   row.className="top3-pick";rank.className="top3-rank";rank.textContent=String(item.rank);
+   label.textContent=item.label;prob.textContent=item.prob.toFixed(1)+"%";row.append(rank,label,prob);
+   reason.textContent=item.reason;li.append(row,reason);return li;
+  }));
+ });
+};
 })(window);
 
 (function(){
