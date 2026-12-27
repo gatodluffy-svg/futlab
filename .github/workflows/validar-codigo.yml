@@ -15,6 +15,7 @@ on:
       - 'pitchapi-backtest.json'
       - 'pitchapi-baseline.json'
       - '.github/workflows/validar-codigo.yml'
+      - '.github/workflows/live-scores.yml'
       - '.github/workflows/atualizar-jogos-reais.yml'
   pull_request:
     paths:
@@ -27,6 +28,7 @@ on:
       - 'freshness.js'
       - 'scripts/*.py'
       - '.github/workflows/validar-codigo.yml'
+      - '.github/workflows/live-scores.yml'
 jobs:
   validar:
     runs-on: ubuntu-latest
