@@ -3,6 +3,7 @@ from pathlib import Path
 
 DATA_PATH = Path("pitchapi-data.json")
 API_FOOTBALL_KEY = os.environ.get("APIFOOTBALL_KEY", "").strip()
+API_FOOTBALL_PROXY = os.environ.get("APIFOOTBALL_PROXY", "").strip()
 API_FOOTBALL_DISABLED = False
 API_FOOTBALL_BASE = "https://v3.football.api-sports.io"
 OPEN_METEO_GEO = "https://geocoding-api.open-meteo.com/v1/search"
@@ -61,9 +62,14 @@ def parse_dt(value):
     except (TypeError, ValueError):
         return None
 
-def get_json(url, headers=None, timeout=25):
+def get_json(url, headers=None, timeout=25, proxy=None):
     req = urllib.request.Request(url, headers=headers or {"User-Agent": "FutLab/1.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as response:
+    if proxy:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({"https":proxy}))
+        response = opener.open(req, timeout=timeout)
+    else:
+        response = urllib.request.urlopen(req, timeout=timeout)
+    with response:
         return json.loads(response.read().decode("utf-8"))
 
 def api_football(endpoint, params):
@@ -74,7 +80,7 @@ def api_football(endpoint, params):
     headers = {"x-apisports-key": API_FOOTBALL_KEY, "Accept": "application/json", "User-Agent": "FutLab/1.0"}
     for attempt in range(1):
         try:
-            payload = get_json(url, headers=headers)
+            payload = get_json(url, headers=headers, proxy=API_FOOTBALL_PROXY)
             time.sleep(API_FOOTBALL_DELAY)
             if payload.get("errors"):
                 print("API-Football devolveu erros em", endpoint, ":", str(payload["errors"])[:240])
@@ -181,6 +187,10 @@ upcoming.sort(key=lambda item: item[0])
 if not API_FOOTBALL_KEY:
     print("APIFOOTBALL_KEY não configurada: lesões, odds e previsões externas ficam desativadas.")
     print("A integração Open-Meteo também aguarda a cidade do estádio devolvida pelo fornecedor de fixtures.")
+    raise SystemExit(0)
+if not API_FOOTBALL_PROXY:
+    print("API-Football mantida desativada: configure APIFOOTBALL_PROXY com egress estático dedicado antes de usar a chave.")
+    print("O fornecedor alerta para bloqueios/suspensões em IPs partilhados; não enviamos a chave diretamente do runner partilhado.")
     raise SystemExit(0)
 key_hash = hashlib.sha256(API_FOOTBALL_KEY.encode("utf-8")).hexdigest()
 if api_cache.get("keyHash") != key_hash:
