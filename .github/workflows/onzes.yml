@@ -1,8 +1,8 @@
 name: Onzes iniciais
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "15 */3 * * *"
+# Agendamento automático desativado: os onzes passam a ser obtidos via API-Football
+# nos pontos T-40 e T-15 pelo workflow live-scores.yml.
 permissions:
   contents: write
 concurrency:
