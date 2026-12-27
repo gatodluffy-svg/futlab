@@ -1039,6 +1039,7 @@ for profile_key, profile in player_acc.items():
         "averageMinutes":round(minutes/profile["matches"],1) if profile["matches"] else None,
         "statsMatches":profile["available"],
         "halves":{key:round(value,2) for key,value in profile["halves"].items()},
+        "halvesPerMatch":{key:round(value/profile["matches"],2) for key,value in profile["halves"].items() if profile["matches"]},
         "per90":{key:round(value/minutes*90,3) for key,value in totals.items() if minutes>0},
         "totals":{key:round(value,2) for key,value in totals.items()}
     }
