@@ -88,7 +88,7 @@ jobs:
                   previous_matches.append(old_match)
                   code = old_match["league"]
                   previous_counts[code] = previous_counts.get(code, 0) + 1
-          reuse_previous = all(previous_counts.get(code, 0) > 0 for code in leagues.values())
+          reuse_previous = all(previous_counts.get(code, 0) >= 200 for code in leagues.values())
           if reuse_previous:
               matches.extend(previous_matches)
               seasons_loaded.append(season - 1)
