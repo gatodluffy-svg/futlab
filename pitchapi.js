@@ -18,7 +18,7 @@ const norm=s=>{
   const fmt=v=>(v===null||v===undefined||v==="")?"—":Number.isFinite(Number(v))?Number(v).toFixed(2):"—";
   const daysBetween=(a,b)=>{const x=Date.parse(a),y=Date.parse(b);return Number.isFinite(x)&&Number.isFinite(y)?Math.max(0,(x-y)/86400000):null;};
   function render(){
-    document.querySelectorAll(".card.match").forEach(card=>{
+    document.querySelectorAll(".card.match.show-bets").forEach(card=>{
       if(card.querySelector(".pitch-xg-panel")) return;
       const lines=[...card.querySelectorAll(".team-line")];
       if(lines.length<2) return;
