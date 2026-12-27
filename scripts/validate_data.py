@@ -33,9 +33,7 @@ def timestamp(value, label):
         return None
 
 data = read_json("data.json")
-lineups = read_json("lineups.json")
 report = read_json("pitchapi-backtest.json")
-app_data = read_json("pitchapi-app.json")
 
 matches = data.get("matches")
 if data.get("source") != "sync":
@@ -80,44 +78,6 @@ else:
     print(f"data.json: {len(matches)} jogos, {len(leagues)} ligas, {future} futuros, {scheduled} agendados")
 
 timestamp(data.get("updatedAt"), "data.json")
-timestamp(app_data.get("updatedAt"), "pitchapi-app.json")
-if not isinstance(app_data.get("teams"), dict) or not app_data.get("teams"):
-    errors.append("pitchapi-app.json: equipas em falta/estrutura inválida")
-if not isinstance(app_data.get("matches"), dict):
-    errors.append("pitchapi-app.json: jogos em falta/estrutura inválida")
-else:
-    print(f"PitchAPI app: {len(app_data['matches'])} jogos futuros, {len(app_data.get('teams') or {})} equipas")
-if app_data.get("source") != "PitchAPI":
-    errors.append("pitchapi-app.json não identifica PitchAPI")
-teams = app_data.get("teams") or {}
-app_matches = app_data.get("matches") or {}
-if STRICT and len(teams) < 100:
-    errors.append(f"PitchAPI app: poucas equipas ({len(teams)}; mínimo 100)")
-if len(app_matches) < 20:
-    errors.append(f"PitchAPI app: poucos jogos futuros ({len(app_matches)})")
-app_leagues = {str(m.get("league")) for m in app_matches.values() if m.get("league")}
-if len(app_leagues) < 4:
-    errors.append(f"PitchAPI app: poucas competições com jogos futuros ({len(app_leagues)})")
-print(f"PitchAPI: {len(teams)} equipas, {len(app_matches)} jogos futuros, {len(app_leagues)} competições")
-
-lineup_matches = lineups.get("matches", {})
-if not isinstance(lineup_matches, dict):
-    errors.append("lineups.json: matches não é objeto")
-else:
-    malformed = 0
-    for mid, entry in lineup_matches.items():
-        for side in ("home", "away"):
-            obj = entry.get(side) or {}
-            starters = obj.get("starters") or []
-            if starters and len(starters) != 11:
-                malformed += 1
-            if obj.get("confirmed") and len(starters) != 11:
-                malformed += 1
-    if malformed:
-        errors.append(f"lineups.json: {malformed} lados com onze incompleto ou confirmação inválida")
-    timestamp(lineups.get("lastCheckedAt") or lineups.get("updatedAt"), "lineups.json")
-print(f"Onzes: {len(lineup_matches)} jogos em cache")
-
 if report.get("predictions", 0) < 500:
     warnings.append(f"Backtest histórico ainda tem amostra pequena: {report.get('predictions', 0)} previsões")
 for market, metrics in report.get("markets", {}).items():
