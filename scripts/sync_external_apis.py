@@ -178,7 +178,7 @@ if fixture_cache_date != TODAY.isoformat():
                 row["_futlab_league"] = league_name
                 ext_fixtures.append(row)
         time.sleep(0.15)
-    if ext_fixtures:
+    if ext_fixtures or coverage_by_league:
         api_cache["fixtures"] = ext_fixtures
         api_cache["coverage"] = coverage_by_league
         api_cache["fixturesFetchedDate"] = TODAY.isoformat()
@@ -255,8 +255,13 @@ for dt, mid, match in upcoming:
     external["venue"] = (ext.get("fixture") or {}).get("venue") or {}
     external["league"] = ext.get("league") or {}
     injuries = (api_cache.get("injuriesByFixture") or {}).get(fixture_id)
+    coverage = api_cache.get("coverage",{}).get(str((ext.get("league") or {}).get("id") or ""),{}) or {}
     if injuries is not None:
         external["injuries"] = injuries
+    elif api_cache.get("injuriesFetchedAt") and coverage.get("injuries",False):
+        external["injuries"] = []
+    elif not coverage.get("injuries",False):
+        external["injuriesUnavailable"] = "sem cobertura declarada para esta liga/época"
     external["injuriesFetchedAt"] = api_cache.get("injuriesFetchedAt")
 
     mapped_order = [candidate_id for _,candidate_id,_ in upcoming if mapped.get(candidate_id)]
