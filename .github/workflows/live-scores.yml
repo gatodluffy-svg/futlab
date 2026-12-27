@@ -46,32 +46,7 @@ jobs:
             git fetch origin main
             git reset --hard origin/main
             cp /tmp/futlab-live-cache.json api-sports-live-cache.json
-            python3 - <<'PY'
-            import json, datetime
-            old=json.load(open("/tmp/futlab-live-data.json",encoding="utf-8"))
-            current=json.load(open("data.json",encoding="utf-8"))
-            by_id={str(m.get("id")):m for m in current.get("matches",[])}
-            applied=0
-            for source in old.get("matches",[]):
-                live=source.get("live")
-                if not live:
-                    continue
-                target=by_id.get(str(source.get("id")))
-                if not target:
-                    continue
-                old_stamp=(target.get("live") or {}).get("updatedAt") or ""
-                new_stamp=live.get("updatedAt") or ""
-                if new_stamp >= old_stamp:
-                    target["live"]=live
-                    applied+=1
-            old_stamp=old.get("liveUpdatedAt") or ""
-            current_stamp=current.get("liveUpdatedAt") or ""
-            if old_stamp >= current_stamp:
-                current["liveUpdatedAt"]=old_stamp
-                current["liveSource"]=old.get("liveSource","API-Sports")
-            json.dump(current,open("data.json","w",encoding="utf-8"),ensure_ascii=False,separators=(",",":"))
-            print("Merged live updates into newest main data:",applied,"matches")
-            PY
+            python3 scripts/merge_live_publish.py /tmp/futlab-live-data.json data.json
             git add data.json api-sports-live-cache.json
             git commit -m "Refresh FutLab live scores and events" || true
             if git push; then
