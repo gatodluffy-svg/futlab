@@ -1,19 +1,8 @@
 name: Atualizar FutLab com jogos reais
 on:
-  push:
-    paths:
-      - '.github/workflows/atualizar-jogos-reais.yml'
-      - '.gitignore'
-      - 'scripts/sync_pitchapi.py'
-      - 'scripts/api_quota.py'
-      - 'merge_live.py'
-      - 'scripts/backtest_pitchapi.py'
-      - 'scripts/pitchapi_utils.py'
-      - 'build_app_data.py'
   workflow_dispatch:
   schedule:
     - cron: "0 * * * *"
-    - cron: "5 0 * * *"
 permissions:
   contents: write
 concurrency:
