@@ -9,7 +9,6 @@ from pathlib import Path
 BASE = "https://api.pitchapi.dev/v1"
 KEY = os.environ.get("PITCHAPI", "").strip()
 OUT = Path("lineups.json")
-RECENT = 5                       # jogos usados para saber quem costuma ser titular
 HOT_BEFORE = dt.timedelta(hours=4)
 HOT_AFTER = dt.timedelta(minutes=20)
 SOON = dt.timedelta(hours=36)    # onzes previstos, atualizados com menos frequência
@@ -166,103 +165,18 @@ def fixtures_from_cache(cache=None):
             out.append({**match, "id": mid})
     return out
 
-def finished_fixtures(league_names):
-    """Jogos terminados das ligas pedidas, do mais recente para o mais antigo."""
-    ids = {"Premier League": "l_4WFCIZ", "La Liga": "l_0ErfuF", "Serie A": "l_0ALvwF",
-           "Bundesliga": "l_1Isor4", "Ligue 1": "l_3FJFUl", "Liga Portugal": "l_4QexZg"}
-    # Por id: há várias ligas com o mesmo nome (várias "Premier League", "Serie A", etc.).
-    by_id = {x.get("id"): x for x in load("pitchapi-leagues.json", {}).get("leagues", [])}
-    out = []
-    for name in league_names:
-        seasons = (by_id.get(ids.get(name)) or {}).get("seasons") or []
-        if not seasons:
-            continue
-        data = api(f"/leagues/{ids[name]}/matches?season={seasons[-1]}&status=all")
-        rows = data if isinstance(data, list) else (data or {}).get("matches", [])
-        out += [m for m in rows if str(m.get("status", "")).lower() == "finished" and m.get("time_utc")]
-    return sorted(out, key=lambda m: m["time_utc"], reverse=True)
-
-def update_history(history, matches, allow_api=True):
-    """Guarda os titulares dos últimos jogos; não chama a API durante pausa de quota."""
-    if not allow_api:
-        print("PitchAPI em pausa por quota: histórico dos titulares mantido sem novos pedidos.")
-        return
-
-    """Guarda os titulares dos últimos jogos de cada equipa que vai jogar."""
-    today = now().date().isoformat()
-    need = {}
-    for m in matches:
-        for key in ("home_team", "away_team"):
-            tid = m[key]["id"]
-            if history.get(tid, {}).get("checked") not in (today, f"{today}T{now().hour}"):
-                need[tid] = m.get("league")
-    if not need:
-        return
-    finished = finished_fixtures(sorted(set(need.values())))
-    seen = {}
-    for tid in need:
-        old = {g["id"]: g for g in history.get(tid, {}).get("games", [])}
-        games = []
-        mine = [f for f in finished if tid in ((f.get("home_team") or {}).get("id"), (f.get("away_team") or {}).get("id"))]
-        for f in mine[:RECENT]:
-            if f["id"] in old:
-                games.append(old[f["id"]])
-                continue
-            if f["id"] not in seen:
-                seen[f["id"]] = api(f"/matches/{f['id']}/lineups")
-            raw = seen[f["id"]] or {}
-            which = "home" if (f.get("home_team") or {}).get("id") == tid else "away"
-            starters = side(raw.get(which))["starters"]
-            if len(starters) != 11:
-                print(f"  histórico {tid} {f['id']} {f['time_utc'][:10]}: {len(starters)} titulares; "
-                      f"campos={sorted((raw.get(which) or {}).keys())}")
-            if len(starters) == 11:
-                games.append({"id": f["id"], "date": f["time_utc"], "starters": [[p["id"], p["name"]] for p in starters]})
-        if len(games) < 3:
-            print(f"  histórico {tid}: {len(mine)} jogos terminados, {len(games)} com onze")
-        # sem dados suficientes, volta a tentar no ciclo seguinte à próxima hora
-        history[tid] = {"checked": today if len(games) >= 3 else f"{today}T{now().hour}", "games": games}
-
-def retain_history_for_window(history, fixtures):
-    """Keep prior team history when no upcoming fixture is in the watch window.
-
-    With fixtures present, retain only the teams needed for those fixtures.
-    An empty window is not evidence that stored historical lineups are invalid.
-    """
-    if not fixtures:
-        return history
-    keep = {
-        str((fixture.get(key) or {}).get("id"))
-        for fixture in fixtures
-        for key in ("home_team", "away_team")
-        if (fixture.get(key) or {}).get("id") is not None
-    }
-    return {team_id: entry for team_id, entry in history.items() if team_id in keep}
-
-
-def regulars(entry):
-    """Titulares em pelo menos 60% dos jogos recentes (mínimo de 3 jogos)."""
-    games = (entry or {}).get("games", [])
-    if len(games) < 3:
-        return {"games": len(games), "players": []}
-    count, names = {}, {}
-    for g in games:
-        for pid, name in g["starters"]:
-            count[pid] = count.get(pid, 0) + 1
-            names[pid] = name
-    need = -(-len(games) * 3 // 5)
-    top = sorted((p for p in count if count[p] >= need), key=lambda p: -count[p])[:11]
-    return {"games": len(games), "players": [{"id": p, "name": names[p], "starts": count[p]} for p in top]}
-
 def signature(data):
-    """Track fixture and team-history changes, ignoring volatile match check timestamps."""
-    matches = {
-        key: {field: value for field, value in entry.items() if field != "checkedAt"}
-        for key, entry in (data.get("matches") or {}).items()
-        if isinstance(entry, dict)
-    }
-    history = data.get("history") or {}
-    return json.dumps({"matches": matches, "history": history}, sort_keys=True)
+    """Track lineup content while ignoring volatile check timestamps."""
+    matches = {}
+    for key, entry in (data.get("matches") or {}).items():
+        if not isinstance(entry, dict):
+            continue
+        matches[key] = {
+            "home": entry.get("home"),
+            "away": entry.get("away"),
+            "time_utc": entry.get("time_utc"),
+        }
+    return json.dumps({"matches": matches}, sort_keys=True)
 
 
 def publication_due(changed, heartbeat_due):
@@ -273,7 +187,6 @@ def run_once():
     """Atualiza lineups.json. Devolve (mudou, tempo até ao próximo jogo quente)."""
     data = load(OUT, {})
     old_matches = data.get("matches") or {}
-    history = data.get("history") or {}
     before = signature(data)
     t = now()
     cache = validate_pitchapi_cache(load("pitchapi-data.json", None))
@@ -282,7 +195,6 @@ def run_once():
     window = [m for m in fixtures if -SHOW_AFTER <= parse(m["time_utc"]) - t <= SOON]
     if quota_paused:
         print("PitchAPI em pausa por quota até " + str(cache.get("quotaPauseUntil")) + "; a usar apenas a cache local dos onzes.")
-    update_history(history, window, allow_api=not quota_paused)
     matches, checked = {}, 0
     for m in window:
         mid, start = m["id"], parse(m["time_utc"])
@@ -299,16 +211,13 @@ def run_once():
                          "home": side(raw.get("home")), "away": side(raw.get("away")), "checkedAt": t.isoformat(),
                          "source": "PitchAPI"}
         if entry:
-            entry["usual"] = {"home": regulars(history.get(m["home_team"]["id"])),
-                              "away": regulars(history.get(m["away_team"]["id"]))}
+            entry.pop("usual", None)
             matches[mid] = entry
-    history = retain_history_for_window(history, window)
     out = {
         "source": "PitchAPI",
         "updatedAt": t.isoformat(),
         "lastCheckedAt": t.isoformat(),
-        "matches": matches,
-        "history": history
+        "matches": matches
     }
     changed = signature(out) != before
     previous_check = parse(data.get("lastCheckedAt") or data.get("updatedAt")) if (data.get("lastCheckedAt") or data.get("updatedAt")) else None
@@ -322,11 +231,8 @@ def run_once():
                         and (matches.get(m["id"], {}).get("away") or {}).get("confirmed"))]
     n_conf = sum(1 for v in matches.values()
                  if (v.get("home") or {}).get("confirmed") and (v.get("away") or {}).get("confirmed"))
-    n_usual = sum(1 for v in matches.values()
-                  if (v.get("usual", {}).get("home") or {}).get("players")
-                  and (v.get("usual", {}).get("away") or {}).get("players"))
     print(f"{t:%H:%M} UTC: {len(matches)} jogos, {checked} consultados, {n_conf} onzes confirmados, "
-          f"{n_usual} com titulares habituais, alterado={changed}, heartbeat={heartbeat_due}, publicar={publish_due}")
+          f"alterado={changed}, heartbeat={heartbeat_due}, publicar={publish_due}")
     return publish_due, min(pending) if pending else None
 
 def git(*args):
