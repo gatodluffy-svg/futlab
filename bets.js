@@ -117,6 +117,7 @@ g.FutLabRefreshTop3=function(){
    const byName={};
    Object.values(data.teams).forEach(t=>{if(t.name)byName[norm(t.name)]=t;});
    window.FutLabTeamStats=byName;
+   if(window.FutLabRefreshTop3)window.FutLabRefreshTop3();
    return data;
   }).catch(()=>null);
 })();
