@@ -75,18 +75,8 @@ const norm=s=>{
           style.textContent="Indicadores táticos: "+styleName+" · passes por sequência "+fmt(t.passesPerSequence)+" · velocidade direta "+fmt(t.directSpeed)+" · duração das sequências "+fmt(t.sequenceTime)+" s · posição média das ações "+fmt(t.avgActionX)+" m";
           const impact=document.createElement("small");
           impact.textContent="Criação e pressão: xT "+fmt(t.xtTotal)+" · VAEP "+fmt(t.vaepTotal)+" · xAG "+fmt(t.xag)+" · ações que criam remates "+fmt(t.sca)+"/jogo · conduções progressivas "+fmt(t.progressiveCarries)+"/jogo · perdas recuperadas alto no campo "+fmt(t.highTurnovers)+"/jogo · recuperações em 5 s "+fmt(t.counterpressRegains5s)+"/jogo · tempo médio de recuperação "+fmt(t.ballRecoveryTime)+" s.";
-          const shotsData=fixture?.details?.shots;
-          const allShots=(shotsData?.periods||[]).flatMap(x=>Array.isArray(x.shots)?x.shots:[]);
           const shotRow=document.createElement("small");
-          const teamId=t===a?fixture?.home_team?.id:fixture?.away_team?.id;
-          const teamShots=allShots.filter(x=>x.team_id===teamId);
-          if(teamShots.length){
-            const inside=teamShots.filter(x=>x.is_inside_box).length;
-            const setPieces=teamShots.filter(x=>["FromCorner","SetPiece","FreeKick","ThrowInSetPiece","Penalty"].includes(x.situation)).length;
-            const fastBreaks=teamShots.filter(x=>x.situation==="FastBreak").length;
-            const shotXg=teamShots.reduce((sum,x)=>sum+(Number.isFinite(x.expected_goals)?x.expected_goals:0),0);
-            shotRow.textContent="Perfil de remate ("+teamShots.length+" tentativas): "+inside+" dentro da área · "+setPieces+" de bola parada · "+fastBreaks+" em transição rápida · xG acumulado "+shotXg.toFixed(2)+".";
-          }else shotRow.textContent="Perfil de remate: sem mapa de remates disponível.";
+          shotRow.textContent="Perfil de remate (amostra de "+(t.shotProfileMatches||0)+" jogos): "+fmt(t.shotsInsideBoxPct)+"% dos remates dentro da área · "+fmt(t.setPieceShotPct)+"% de bola parada · "+fmt(t.fastBreakShotPct)+"% em transição rápida · "+fmt(t.headerShotPct)+"% de cabeça.";
           item.append(p,q,r,venue,strength,first,rest,territory,passing,efficiency,setplay,style,impact,shotRow);
         } else {
           const p=document.createElement("small"); p.textContent="Sem amostra avançada disponível";
@@ -127,7 +117,7 @@ const norm=s=>{
         };
         const has=(v)=>v!==null&&v!==undefined&&Number.isFinite(Number(v));
         const teamCoverage=t=>{
-          if(!t)return {coverage:0,robustness:0,available:0,total:19,xg:0};
+          if(!t)return {coverage:0,robustness:0,available:0,total:20,xg:0};
           const checks=[
             (t.matches||0)>=3,
             has(t.goalsFor)&&has(t.goalsAgainst),
@@ -147,7 +137,8 @@ const norm=s=>{
             has(t.xtTotal)&&has(t.xag),
             has(t.progressiveCarries)&&has(t.highTurnovers),
             has(t.counterpressRegains5s)||has(t.ballRecoveryTime),
-            has(t.sequenceTime)&&has(t.directAttacks)
+            has(t.sequenceTime)&&has(t.directAttacks),
+            (t.shotProfileMatches||0)>=3&&has(t.shotsInsideBoxPct)
           ];
           const available=checks.filter(Boolean).length;
           const coverage=available/checks.length*100;
@@ -169,8 +160,9 @@ const norm=s=>{
             5*(has(t.xtTotal)&&has(t.xag)?1:0)+
             5*(has(t.progressiveCarries)&&has(t.highTurnovers)?1:0)+
             5*(has(t.counterpressRegains5s)||has(t.ballRecoveryTime)?1:0)+
-            5*(has(t.sequenceTime)&&has(t.directAttacks)?1:0);
-          const robustness=robustnessRaw/150*100;
+            5*(has(t.sequenceTime)&&has(t.directAttacks)?1:0)+
+            5*((t.shotProfileMatches||0)>=3&&has(t.shotsInsideBoxPct)?1:0);
+          const robustness=robustnessRaw/155*100;
           return {coverage,robustness,available,total:checks.length,xg:t.xgMatches||0};
         };
         const hc=teamCoverage(a),ac=teamCoverage(b);
