@@ -267,7 +267,12 @@ if injuries_fetched:
     refresh_injuries = not last or (NOW-last).total_seconds() >= 24*3600
 if refresh_injuries and mapped:
     ids_by_league = {}
-    for mid, ext in mapped.items():
+    for _, mid, _ in upcoming:
+        if sum(len(v) for v in ids_by_league.values()) >= 60:
+            break
+        ext = mapped.get(mid)
+        if not ext:
+            continue
         league_id = str((ext.get("league") or {}).get("id") or "")
         if not (api_cache.get("coverage",{}).get(league_id,{}) or {}).get("injuries",False):
             continue
@@ -289,7 +294,8 @@ if refresh_injuries and mapped:
     api_cache["injuriesFetchedAt"] = NOW.isoformat()
 
 # 3) Odds and an independent external prediction benchmark. Both are cached for
-# 24h; the API-Football free plan has a daily request allowance, so we cap at 30.
+# 24h. Worst-case budget: 18 league/fixture/team calls + 3 injury batches +
+# 30 odds + 30 predictions = 81 requests/day (below the free 100/day allowance).
 for dt, mid, match in upcoming:
     ext = mapped.get(mid)
     if not ext:
@@ -409,5 +415,6 @@ print(json.dumps({
     "injuriesFixtures":len(api_cache.get("injuriesByFixture") or {}),
     "coverageLeagues":len(api_cache.get("coverage") or {}),
     "weatherPlaces":len(weather_cache.get("places") or {}),
-    "oddsAndPredictionsLimit":MAX_ODDS_AND_PREDICTIONS
+    "oddsAndPredictionsLimit":MAX_ODDS_AND_PREDICTIONS,
+    "estimatedApiFootballDailyRequestCeiling":81
 }, ensure_ascii=False))
