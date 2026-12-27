@@ -59,10 +59,10 @@ def fixtures_from_cache():
 
 def finished_fixtures(league_names):
     """Jogos terminados das ligas pedidas, do mais recente para o mais antigo."""
-    catalog = {x.get("name"): x for x in load("pitchapi-leagues.json", {}).get("leagues", [])}
     ids = {"Premier League": "l_4WFCIZ", "La Liga": "l_0ErfuF", "Serie A": "l_0ALvwF",
            "Bundesliga": "l_1Isor4", "Ligue 1": "l_3FJFUl", "Liga Portugal": "l_4QexZg"}
-    by_id = {x.get("id"): x for x in catalog.values()}
+    # Por id: há várias ligas com o mesmo nome (várias "Premier League", "Serie A", etc.).
+    by_id = {x.get("id"): x for x in load("pitchapi-leagues.json", {}).get("leagues", [])}
     out = []
     for name in league_names:
         seasons = (by_id.get(ids.get(name)) or {}).get("seasons") or []

@@ -1,5 +1,5 @@
-const CACHE = 'futlab-analysis-20261227-v16';
-const SHELL = ['./', './manifest.webmanifest', './bets.js', './pitchapi.js', './freshness.js', './pitchapi-data.json', './pitchapi-backtest.json', './pitchapi-baseline.json', './icon-180.png', './icon-192.png', './icon-512.png'];
+const CACHE = 'futlab-analysis-20261227-v17';
+const SHELL = ['./', './manifest.webmanifest', './bets.js', './pitchapi.js', './freshness.js', './onzes.js', './validation.json', './pitchapi-data.json', './pitchapi-backtest.json', './pitchapi-baseline.json', './icon-180.png', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });

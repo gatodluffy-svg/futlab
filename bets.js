@@ -207,6 +207,7 @@ function top3(match,p,remember=true){
   .slice(0,3).map((x,i)=>({...x,rank:i+1,prob:Math.round(x.prob*10)/10}));
 }
 g.FutLabTop3=top3;
+g.FutLabNorm=norm;
 g.FutLabRefreshTop3=function(){
  const records=g.__FutLabTop3Records||{};
  document.querySelectorAll(".card.match").forEach(card=>{
