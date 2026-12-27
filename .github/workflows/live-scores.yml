@@ -2,7 +2,7 @@ name: FutLab live scores
 on:
   workflow_dispatch:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/30 * * * *"
   push:
     paths:
       - '.github/workflows/live-scores.yml'
@@ -21,7 +21,6 @@ jobs:
       - name: Fetch live scores and events
         env:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
-          APIFOOTBALL_PROXY: ${{ secrets.APIFOOTBALL_PROXY }}
         run: python3 scripts/sync_live_scores.py
       - name: Validate data and publish
         env:
