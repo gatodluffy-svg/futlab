@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(".")
 MAX_AGE_HOURS = 36
+STRICT = "--strict" in sys.argv
 errors, warnings = [], []
 
 def read_json(name):
@@ -91,10 +92,10 @@ if app_data.get("source") != "PitchAPI":
 teams = app_data.get("teams") or {}
 profiles = app_data.get("playerProfiles") or {}
 app_matches = app_data.get("matches") or {}
-if len(teams) < 80:
-    errors.append(f"PitchAPI app: poucas equipas ({len(teams)})")
-if len(profiles) < 100:
-    errors.append(f"PitchAPI app: poucos perfis de jogadores ({len(profiles)})")
+if STRICT and len(teams) < 100:
+    errors.append(f"PitchAPI app: poucas equipas ({len(teams)}; mínimo 100)")
+if STRICT and len(profiles) < 1000:
+    errors.append(f"PitchAPI app: poucos perfis de jogadores ({len(profiles)}; mínimo 1000)")
 if len(app_matches) < 20:
     errors.append(f"PitchAPI app: poucos jogos futuros ({len(app_matches)})")
 app_leagues = {str(m.get("league")) for m in app_matches.values() if m.get("league")}
