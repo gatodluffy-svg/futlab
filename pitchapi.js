@@ -73,11 +73,13 @@ const norm=s=>{
       const lineupNote=document.createElement("small");
       lineupNote.className="pitch-xg-note";
       const lineups=fixture?.details?.lineups;
-      if(lineups?.home&&lineups?.away){
-        const hCount=Array.isArray(lineups.home.starters)?lineups.home.starters.length:0;
-        const aCount=Array.isArray(lineups.away.starters)?lineups.away.starters.length:0;
-        const confirmed=!!lineups.home.confirmed&&!!lineups.away.confirmed;
-        lineupNote.textContent="Alinhamentos "+(confirmed?"confirmados":"previstos, ainda não oficiais")+": "+hCount+" titulares de "+names[0]+" e "+aCount+" de "+names[1]+".";
+      const hCount=Array.isArray(lineups?.home?.starters)?lineups.home.starters.length:0;
+      const aCount=Array.isArray(lineups?.away?.starters)?lineups.away.starters.length:0;
+      if(hCount>0||aCount>0){
+        const complete=hCount===11&&aCount===11;
+        const confirmed=complete&&!!lineups.home.confirmed&&!!lineups.away.confirmed;
+        const status=confirmed?"confirmados":complete?"previstos, ainda não oficiais":"parciais/incompletos";
+        lineupNote.textContent="Alinhamentos "+status+": "+hCount+" titulares de "+names[0]+" e "+aCount+" de "+names[1]+".";
       }else{
         lineupNote.textContent="Alinhamentos: ainda não publicados/disponíveis para este jogo.";
       }
