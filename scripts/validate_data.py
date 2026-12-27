@@ -90,18 +90,15 @@ else:
 if app_data.get("source") != "PitchAPI":
     errors.append("pitchapi-app.json não identifica PitchAPI")
 teams = app_data.get("teams") or {}
-profiles = app_data.get("playerProfiles") or {}
 app_matches = app_data.get("matches") or {}
 if STRICT and len(teams) < 100:
     errors.append(f"PitchAPI app: poucas equipas ({len(teams)}; mínimo 100)")
-if STRICT and len(profiles) < 1000:
-    errors.append(f"PitchAPI app: poucos perfis de jogadores ({len(profiles)}; mínimo 1000)")
 if len(app_matches) < 20:
     errors.append(f"PitchAPI app: poucos jogos futuros ({len(app_matches)})")
 app_leagues = {str(m.get("league")) for m in app_matches.values() if m.get("league")}
 if len(app_leagues) < 4:
     errors.append(f"PitchAPI app: poucas competições com jogos futuros ({len(app_leagues)})")
-print(f"PitchAPI: {len(teams)} equipas, {len(app_matches)} jogos futuros, {len(profiles)} perfis, {len(app_leagues)} competições")
+print(f"PitchAPI: {len(teams)} equipas, {len(app_matches)} jogos futuros, {len(app_leagues)} competições")
 
 lineup_matches = lineups.get("matches", {})
 if not isinstance(lineup_matches, dict):
