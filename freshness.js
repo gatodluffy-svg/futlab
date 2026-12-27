@@ -70,7 +70,8 @@
       const stalePitch = !pitchData || agePitch > DATA_STALE_MS || agePitch < -5 * 60 * 1000;
       pitchLabel.textContent = "Análise xG: " + fmt(pitchAt);
       const apiStatus = pitchData?.providerStatus?.apiFootball || {};
-      apiLabel.textContent = "API pré-jogo: " + (apiStatus.fixturesStatus || "não verificado") + " · " + (apiStatus.mappedUpcoming ?? 0) + " jogos associados · " + (apiStatus.callsToday ?? 0) + " pedidos hoje";
+      const weatherStatus = pitchData?.providerStatus?.openMeteo || {};
+      apiLabel.textContent = "API pré-jogo: " + (apiStatus.fixturesStatus || "não verificado") + " · " + (apiStatus.mappedUpcoming ?? 0) + " jogos associados · lesões " + (apiStatus.injuriesStatus || "não verificado") + " · meteo " + (weatherStatus.forecastPlaces ?? 0) + " previsões · " + (apiStatus.callsToday ?? 0) + " pedidos hoje";
       const staleData = ageData > DATA_STALE_MS || ageData < -5 * 60 * 1000;
       const staleLineups = !checked || age(checked) > LINEUPS_STALE_MS;
       const hasFuture = ageData < -5 * 60 * 1000 || agePitch < -5 * 60 * 1000;
