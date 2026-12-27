@@ -25,7 +25,7 @@ console.log("TOP3 MODEL TESTS: PASS");
 
 const liveWithoutStats = { ...match, live: { status: "1H", elapsed: 24, stats: [] } };
 assert.deepEqual(window.FutLabTop3(liveWithoutStats, input, false), [], "não apresenta mercados pré-jogo como sugestões live sem estatísticas");
-const liveWithStats = { ...match, live: { status: "1H", elapsed: 24, stats: [
+const liveWithStats = { ...match, live: { status: "1H", elapsed: 24, statsUpdatedAt: new Date().toISOString(), stats: [
   { team: "Casa Teste", corners: 4, shotsTotal: 8 },
   { team: "Fora Teste", corners: 1, shotsTotal: 5 }
 ] } };
@@ -37,3 +37,11 @@ assert.deepEqual(window.FutLabTop3(staleLive, input, false), [], "não sugere ap
 
 assert.ok(window.FutLabTop3(liveWithStats, null, false).length > 0, "mercados live não dependem de previsão pré-jogo");
 assert.deepEqual(window.FutLabTop3(staleLive, null, false), [], "um estado antigo sem confirmação também não sugere mercados");
+
+const staleStatsLive = { ...liveWithStats, live: {
+  ...liveWithStats.live,
+  statsUpdatedAt: new Date(Date.now() - 46 * 60 * 1000).toISOString()
+} };
+assert.deepEqual(window.FutLabTop3(staleStatsLive, input, false), [], "não usa estatísticas live com mais de 45 minutos");
+const noStatsTimeLive = { ...liveWithStats, live: { ...liveWithStats.live, statsUpdatedAt: null } };
+assert.deepEqual(window.FutLabTop3(noStatsTimeLive, input, false), [], "não apresenta TOP2 sem data de atualização das estatísticas");
