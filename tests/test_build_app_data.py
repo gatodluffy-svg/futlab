@@ -28,6 +28,29 @@ class BuildAppDataQuotaTests(unittest.TestCase):
         self.assertEqual(app["quotaPauseUntil"], pause_until)
         self.assertIn("match-1", app["matches"])
 
+    def test_lineups_are_reused_from_the_dedicated_cache(self):
+        lineups = {
+            "matches": {
+                "match-1": {
+                    "home": {"starters": [{"id": "p1"}], "confirmed": True},
+                    "away": {"starters": [{"id": "p2"}], "confirmed": True},
+                }
+            }
+        }
+        app = build_app_data({
+            "source": "PitchAPI",
+            "updatedAt": "2026-12-27T18:41:50+00:00",
+            "teams": {},
+            "playerProfiles": {},
+            "matches": {"match-1": {"status": "scheduled"}},
+        }, lineups)
+
+        self.assertEqual(
+            app["matches"]["match-1"]["details"]["lineups"]["home"]["starters"][0]["id"],
+            "p1",
+        )
+        self.assertTrue(app["matches"]["match-1"]["details"]["lineups"]["away"]["confirmed"])
+
     def test_missing_quota_pause_is_safe(self):
         app = build_app_data({
             "source": "PitchAPI",
