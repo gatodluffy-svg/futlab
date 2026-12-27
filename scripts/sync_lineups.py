@@ -1,0 +1,193 @@
+"""Onzes iniciais perto da hora dos jogos (PitchAPI). Escreve lineups.json.
+
+Uso: python3 scripts/sync_lineups.py [--watch]
+--watch: repete de 2 em 2 minutos enquanto houver jogos a começar, e publica só quando algo muda.
+"""
+import datetime as dt, json, os, subprocess, sys, time, urllib.error, urllib.request
+from pathlib import Path
+
+BASE = "https://api.pitchapi.dev/v1"
+KEY = os.environ.get("PITCHAPI", "").strip()
+OUT = Path("lineups.json")
+RECENT = 5                       # jogos usados para saber quem costuma ser titular
+HOT_BEFORE = dt.timedelta(hours=4)
+HOT_AFTER = dt.timedelta(minutes=20)
+SOON = dt.timedelta(hours=36)    # onzes previstos, atualizados com menos frequência
+SHOW_AFTER = dt.timedelta(hours=4)
+MAX_SECONDS = 5 * 3600
+
+now = lambda: dt.datetime.now(dt.timezone.utc)
+
+def parse(value):
+    return dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+def api(path):
+    req = urllib.request.Request(BASE + path, headers={"X-API-KEY": KEY, "User-Agent": "FutLab/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=35) as res:
+            data = json.loads(res.read()).get("data")
+        time.sleep(0.2)
+        return data
+    except urllib.error.HTTPError as exc:
+        if exc.code in (400, 403, 404, 422):
+            return None
+        print(f"PitchAPI {path}: HTTP {exc.code}")
+    except Exception as exc:
+        print(f"PitchAPI {path}: {exc}")
+    return None
+
+def side(raw):
+    raw = raw or {}
+    return {"formation": raw.get("formation"), "confirmed": bool(raw.get("confirmed")),
+            "type": raw.get("lineup_type"),
+            "starters": [{"id": p.get("player_id"), "name": p.get("name"), "shirt": p.get("shirt_number")}
+                         for p in raw.get("starters") or []]}
+
+def load(path, default):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+def fixtures_from_cache():
+    records = load("pitchapi-data.json", {}).get("matches", {})
+    out = []
+    for mid, m in records.items():
+        if m.get("time_utc") and (m.get("home_team") or {}).get("id") and (m.get("away_team") or {}).get("id"):
+            out.append({**m, "id": mid})
+    return out
+
+def finished_fixtures(league_names):
+    """Jogos terminados das ligas pedidas, do mais recente para o mais antigo."""
+    catalog = {x.get("name"): x for x in load("pitchapi-leagues.json", {}).get("leagues", [])}
+    ids = {"Premier League": "l_4WFCIZ", "La Liga": "l_0ErfuF", "Serie A": "l_0ALvwF",
+           "Bundesliga": "l_1Isor4", "Ligue 1": "l_3FJFUl", "Liga Portugal": "l_4QexZg"}
+    by_id = {x.get("id"): x for x in catalog.values()}
+    out = []
+    for name in league_names:
+        seasons = (by_id.get(ids.get(name)) or {}).get("seasons") or []
+        if not seasons:
+            continue
+        data = api(f"/leagues/{ids[name]}/matches?season={seasons[-1]}&status=all")
+        rows = data if isinstance(data, list) else (data or {}).get("matches", [])
+        out += [m for m in rows if str(m.get("status", "")).lower() == "finished" and m.get("time_utc")]
+    return sorted(out, key=lambda m: m["time_utc"], reverse=True)
+
+def update_history(history, matches):
+    """Guarda os titulares dos últimos jogos de cada equipa que vai jogar."""
+    today = now().date().isoformat()
+    need = {}
+    for m in matches:
+        for key in ("home_team", "away_team"):
+            tid = m[key]["id"]
+            if history.get(tid, {}).get("checked") != today:
+                need[tid] = m.get("league")
+    if not need:
+        return
+    finished = finished_fixtures(sorted(set(need.values())))
+    seen = {}
+    for tid in need:
+        old = {g["id"]: g for g in history.get(tid, {}).get("games", [])}
+        games = []
+        mine = [f for f in finished if tid in ((f.get("home_team") or {}).get("id"), (f.get("away_team") or {}).get("id"))]
+        for f in mine[:RECENT]:
+            if f["id"] in old:
+                games.append(old[f["id"]])
+                continue
+            if f["id"] not in seen:
+                seen[f["id"]] = api(f"/matches/{f['id']}/lineups")
+            raw = seen[f["id"]] or {}
+            which = "home" if (f.get("home_team") or {}).get("id") == tid else "away"
+            starters = side(raw.get(which))["starters"]
+            if len(starters) == 11:
+                games.append({"id": f["id"], "date": f["time_utc"], "starters": [[p["id"], p["name"]] for p in starters]})
+        history[tid] = {"checked": today if mine else None, "games": games}
+
+def regulars(entry):
+    """Titulares em pelo menos 60% dos jogos recentes (mínimo de 3 jogos)."""
+    games = (entry or {}).get("games", [])
+    if len(games) < 3:
+        return {"games": len(games), "players": []}
+    count, names = {}, {}
+    for g in games:
+        for pid, name in g["starters"]:
+            count[pid] = count.get(pid, 0) + 1
+            names[pid] = name
+    need = -(-len(games) * 3 // 5)
+    top = sorted((p for p in count if count[p] >= need), key=lambda p: -count[p])[:11]
+    return {"games": len(games), "players": [{"id": p, "name": names[p], "starts": count[p]} for p in top]}
+
+def signature(data):
+    return json.dumps({k: {x: y for x, y in v.items() if x != "checkedAt"} for k, v in data.get("matches", {}).items()}, sort_keys=True)
+
+def run_once():
+    """Atualiza lineups.json. Devolve (mudou, tempo até ao próximo jogo quente)."""
+    data = load(OUT, {})
+    old_matches, history = data.get("matches", {}), data.get("history", {})
+    before = signature(data)
+    t = now()
+    window = [m for m in fixtures_from_cache() if -SHOW_AFTER <= parse(m["time_utc"]) - t <= SOON]
+    update_history(history, window)
+    matches, checked = {}, 0
+    for m in window:
+        mid, start = m["id"], parse(m["time_utc"])
+        entry = old_matches.get(mid)
+        hot = -HOT_AFTER <= start - t <= HOT_BEFORE
+        confirmed = bool(entry) and entry["home"]["confirmed"] and entry["away"]["confirmed"]
+        stale = not entry or (t - parse(entry["checkedAt"])) > dt.timedelta(hours=3)
+        if (hot and not confirmed) or (stale and start > t):
+            raw = api(f"/matches/{mid}/lineups")
+            checked += 1
+            if raw:
+                entry = {"league": m.get("league"), "time_utc": m["time_utc"],
+                         "homeName": m["home_team"].get("name"), "awayName": m["away_team"].get("name"),
+                         "home": side(raw.get("home")), "away": side(raw.get("away")), "checkedAt": t.isoformat()}
+        if entry:
+            entry["usual"] = {"home": regulars(history.get(m["home_team"]["id"])),
+                              "away": regulars(history.get(m["away_team"]["id"]))}
+            matches[mid] = entry
+    keep = {m[k]["id"] for m in window for k in ("home_team", "away_team")}
+    history = {k: v for k, v in history.items() if k in keep}
+    out = {"source": "PitchAPI", "updatedAt": t.isoformat(), "matches": matches, "history": history}
+    changed = signature(out) != before
+    if changed:
+        OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    pending = [parse(m["time_utc"]) - t for m in fixtures_from_cache()
+               if -HOT_AFTER <= parse(m["time_utc"]) - t <= HOT_BEFORE
+               and not (matches.get(m["id"], {}).get("home", {}).get("confirmed")
+                        and matches.get(m["id"], {}).get("away", {}).get("confirmed"))]
+    n_conf = sum(1 for v in matches.values() if v["home"]["confirmed"] and v["away"]["confirmed"])
+    n_usual = sum(1 for v in matches.values() if v["usual"]["home"]["players"] and v["usual"]["away"]["players"])
+    print(f"{t:%H:%M} UTC: {len(matches)} jogos, {checked} consultados, {n_conf} onzes confirmados, "
+          f"{n_usual} com titulares habituais, alterado={changed}")
+    return changed, min(pending) if pending else None
+
+def git(*args):
+    return subprocess.run(["git", *args]).returncode
+
+def publish():
+    content = OUT.read_bytes()
+    for _ in range(3):
+        git("fetch", "-q", "origin", "main")
+        git("reset", "-q", "--hard", "origin/main")
+        OUT.write_bytes(content)
+        git("add", str(OUT))
+        if git("diff", "--cached", "--quiet") == 0:
+            return
+        git("commit", "-q", "-m", "Atualizar onzes iniciais")
+        if git("push", "-q", "origin", "HEAD:main") == 0:
+            return
+        time.sleep(10)
+    print("Não foi possível publicar lineups.json; tenta-se no próximo ciclo.")
+
+if __name__ == "__main__":
+    if not KEY:
+        raise SystemExit("Secret PITCHAPI em falta.")
+    started = time.time()
+    while True:
+        changed, next_start = run_once()
+        if "--watch" in sys.argv and changed:
+            publish()
+        if "--watch" not in sys.argv or next_start is None or time.time() - started > MAX_SECONDS:
+            break
+        time.sleep(120 if next_start <= dt.timedelta(minutes=90) else 600)

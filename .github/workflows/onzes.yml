@@ -1,0 +1,28 @@
+name: Onzes iniciais
+on:
+  push:
+    paths:
+      - '.github/workflows/onzes.yml'
+      - 'scripts/sync_lineups.py'
+  workflow_dispatch:
+  schedule:
+    - cron: "*/10 * * * *"
+permissions:
+  contents: write
+concurrency:
+  group: futlab-onzes
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+jobs:
+  onzes:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sincronizar onzes (de 2 em 2 minutos perto dos jogos)
+        env:
+          PITCHAPI: ${{ secrets.PITCHAPI }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 -u scripts/sync_lineups.py --watch
