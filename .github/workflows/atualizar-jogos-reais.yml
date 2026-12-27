@@ -4,7 +4,6 @@ on:
     paths:
       - '.github/workflows/atualizar-jogos-reais.yml'
       - 'scripts/sync_pitchapi.py'
-      - 'scripts/sync_external_apis.py'
       - 'scripts/api_quota.py'
       - 'merge_live.py'
       - 'scripts/backtest_pitchapi.py'
@@ -22,6 +21,7 @@ jobs:
   atualizar:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Obter repositório
         uses: actions/checkout@v4
@@ -126,7 +126,7 @@ jobs:
           PY
       - name: Validar sintaxe dos scripts e modelos
         run: |
-          python3 -m py_compile scripts/sync_pitchapi.py scripts/pitchapi_utils.py scripts/sync_external_apis.py scripts/backtest_pitchapi.py scripts/backtest_historical.py build_app_data.py
+          python3 -m py_compile scripts/sync_pitchapi.py scripts/pitchapi_utils.py scripts/backtest_pitchapi.py scripts/backtest_historical.py build_app_data.py
           node --check bets.js
           node --check pitchapi.js
           node --check sw.js
@@ -136,10 +136,6 @@ jobs:
         env:
           PITCHAPI: ${{ secrets.PITCHAPI }}
         run: python3 scripts/sync_pitchapi.py
-      - name: Enriquecer com lesões, odds, previsões externas e meteorologia
-        env:
-          APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
-        run: python3 scripts/sync_external_apis.py
       - name: Construir snapshot compacto usado pela aplicação
         run: python3 build_app_data.py
       - name: Avaliar baselines walk-forward (PitchAPI e histórico de resultados)
