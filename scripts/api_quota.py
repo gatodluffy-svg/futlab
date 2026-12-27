@@ -1,13 +1,27 @@
-"""Daily API-Sports request budget for the live-score workflow.
+"""Hard daily API-Football budget for the free 100-request plan.
 
-The live feed is polled every 15 minutes, only around match times, capped at 48 calls/day.
-Statistics requests are capped separately to preserve quota headroom.
+The scheduler spends at most 90 requests/day and leaves 10 requests of headroom.
 """
 PROVIDER_DAILY_LIMIT = 100
-LIVE_FIXTURE_REQUESTS = 48
-LIVE_STATS_REQUESTS = 34
-MAX_DAILY_REQUESTS = LIVE_FIXTURE_REQUESTS + LIVE_STATS_REQUESTS
-REQUESTS_HEADROOM = PROVIDER_DAILY_LIMIT - MAX_DAILY_REQUESTS
+AUTOMATION_DAILY_LIMIT = 90
+LIVE_FIXTURE_REQUESTS = 50
+LINEUP_REQUESTS = 35
+SCHEDULE_REQUESTS = 2
+TEST_REQUESTS = 1
+MAX_DAILY_REQUESTS = LIVE_FIXTURE_REQUESTS + LINEUP_REQUESTS + SCHEDULE_REQUESTS + TEST_REQUESTS
+REQUESTS_HEADROOM = PROVIDER_DAILY_LIMIT - AUTOMATION_DAILY_LIMIT
+LIVE_INTERVAL_SECONDS = 300
+SLOW_LIVE_INTERVAL_SECONDS = 600
+SLOW_LIVE_AFTER_CALLS = 45
 
-if MAX_DAILY_REQUESTS > PROVIDER_DAILY_LIMIT:
-    raise RuntimeError("API-Sports daily request budget exceeds provider limit.")
+CATEGORY_LIMITS = {
+    "live": LIVE_FIXTURE_REQUESTS,
+    "lineups": LINEUP_REQUESTS,
+    "schedule": SCHEDULE_REQUESTS,
+    "test": TEST_REQUESTS,
+}
+
+if MAX_DAILY_REQUESTS > AUTOMATION_DAILY_LIMIT:
+    raise RuntimeError("API-Football automation budget exceeds its daily safety cap.")
+if AUTOMATION_DAILY_LIMIT > PROVIDER_DAILY_LIMIT:
+    raise RuntimeError("API-Football automation budget exceeds provider quota.")
