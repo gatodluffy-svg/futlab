@@ -4,7 +4,6 @@ on:
     paths:
       - 'tests/*.js'
       - 'tests/*.py'
-      - 'tests/*.py'
       - 'bets.js'
       - 'pitchapi.js'
       - 'index.html'
@@ -22,6 +21,7 @@ on:
   pull_request:
     paths:
       - 'tests/*.js'
+      - 'tests/*.py'
       - 'pitchapi-baseline.json'
       - 'bets.js'
       - 'pitchapi.js'
