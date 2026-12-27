@@ -1,10 +1,14 @@
 import json, os, time, datetime, urllib.request, urllib.parse, urllib.error, unicodedata, re, tempfile
 from pathlib import Path
-from api_quota import EXTERNAL_ODDS_PREDICTION_LIMIT, EXTERNAL_DAILY_REQUESTS, should_refresh_fixture_cache
+from api_quota import (
+    EXTERNAL_ODDS_PREDICTION_LIMIT, EXTERNAL_DAILY_REQUESTS,
+    should_refresh_fixture_cache, is_plan_access_error,
+)
 
 DATA_PATH = Path("pitchapi-data.json")
 API_FOOTBALL_KEY = os.environ.get("APIFOOTBALL_KEY", "").strip()
 API_FOOTBALL_DISABLED = False
+API_FOOTBALL_PLAN_LIMITED = False
 API_FOOTBALL_BASE = "https://v3.football.api-sports.io"
 OPEN_METEO_GEO = "https://geocoding-api.open-meteo.com/v1/search"
 OPEN_METEO_FORECAST = "https://api.open-meteo.com/v1/forecast"
@@ -69,7 +73,7 @@ def get_json(url, headers=None, timeout=25):
         return json.loads(response.read().decode("utf-8"))
 
 def api_football(endpoint, params):
-    global API_FOOTBALL_DISABLED
+    global API_FOOTBALL_DISABLED, API_FOOTBALL_PLAN_LIMITED
     if not API_FOOTBALL_KEY or API_FOOTBALL_DISABLED:
         return None
     if "api_cache" in globals():
@@ -92,7 +96,21 @@ def api_football(endpoint, params):
             if "api_cache" in globals():
                 api_cache["lastErrorAt"] = NOW.isoformat()
                 api_cache["lastError"] = str(payload["errors"])[:240]
-            print("API-Football devolveu erros em", endpoint, ":", str(payload["errors"])[:240])
+            if is_plan_access_error(payload["errors"]):
+                API_FOOTBALL_PLAN_LIMITED = True
+                API_FOOTBALL_DISABLED = True
+                if "api_cache" in globals():
+                    api_cache["fixturesStatus"] = "plan_limited"
+                    api_cache["planLimitDetectedAt"] = NOW.isoformat()
+                    api_cache["fixturesRetryAfter"] = (
+                        NOW + datetime.timedelta(hours=24)
+                    ).isoformat()
+                print(
+                    "API-Football: o plano atual não permite consultar a época "
+                    "corrente; pedidos adicionais suspensos durante 24 horas."
+                )
+            else:
+                print("API-Football devolveu erros em", endpoint, ":", str(payload["errors"])[:240])
             return None
         if "api_cache" in globals():
             api_cache["lastSuccessAt"] = NOW.isoformat()
@@ -212,6 +230,19 @@ upcoming.sort(key=lambda item: item[0])
 
 # Public data must never retain a credential-derived fingerprint.
 api_cache.pop("keyHash", None)
+# Recupera a limitação de plano detetada no ciclo anterior sem voltar a consumir quota.
+if is_plan_access_error(api_cache.get("lastError")):
+    if api_cache.get("fixturesStatus") != "plan_limited":
+        detected_at = parse_dt(api_cache.get("lastErrorAt")) or NOW
+        api_cache["fixturesStatus"] = "plan_limited"
+        api_cache["planLimitDetectedAt"] = detected_at.isoformat()
+        api_cache["fixturesRetryAfter"] = (
+            detected_at + datetime.timedelta(hours=24)
+        ).isoformat()
+    retry_at = parse_dt(api_cache.get("fixturesRetryAfter"))
+    if retry_at and NOW < retry_at:
+        API_FOOTBALL_PLAN_LIMITED = True
+        API_FOOTBALL_DISABLED = True
 if not API_FOOTBALL_KEY:
     print("APIFOOTBALL_KEY não configurada: lesões, odds e previsões externas ficam desativadas.")
     print("A integração Open-Meteo também aguarda a cidade do estádio devolvida pelo fornecedor de fixtures.")
@@ -248,6 +279,9 @@ if refresh_fixtures:
     api_cache["fixturesAttemptedAt"] = NOW.isoformat()
     for league_name, (league_id, country_code) in LEAGUES.items():
         league_rows = api_football("leagues", {"id":league_id,"season":season})
+        if API_FOOTBALL_DISABLED:
+            fixtures_complete = False
+            break
         if league_rows is None:
             fixtures_complete = False
         elif league_rows:
@@ -257,6 +291,9 @@ if refresh_fixtures:
         rows = api_football("fixtures", {
             "league": league_id, "season": season, "from": date_from, "to": date_to, "timezone": "UTC"
         })
+        if API_FOOTBALL_DISABLED:
+            fixtures_complete = False
+            break
         if rows is None:
             fixtures_complete = False
         else:
@@ -271,6 +308,15 @@ if refresh_fixtures:
         api_cache["fixturesStatus"] = "success"
         api_cache["fixturesFetchedAt"] = NOW.isoformat()
         api_cache.pop("fixturesRetryAfter", None)
+        api_cache.pop("planLimitDetectedAt", None)
+    elif API_FOOTBALL_PLAN_LIMITED:
+        api_cache["fixturesStatus"] = "plan_limited"
+        retry_at = parse_dt(api_cache.get("fixturesRetryAfter"))
+        if not retry_at or retry_at <= NOW:
+            api_cache["fixturesRetryAfter"] = (
+                NOW + datetime.timedelta(hours=24)
+            ).isoformat()
+        print("API-Football: plano sem acesso à época atual; cache anterior preservada.")
     else:
         api_cache["fixturesStatus"] = "partial_failure"
         api_cache["fixturesRetryAfter"] = (NOW + datetime.timedelta(hours=6)).isoformat()

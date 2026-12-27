@@ -45,9 +45,18 @@ class LiveStateTests(unittest.TestCase):
 from scripts.api_quota import (
     PROVIDER_DAILY_LIMIT, LIVE_FIXTURE_REQUESTS, LIVE_STATS_REQUESTS,
     EXTERNAL_DAILY_REQUESTS, MAX_DAILY_REQUESTS, should_refresh_fixture_cache,
+    is_plan_access_error,
 )
 
 class ApiQuotaTests(unittest.TestCase):
+    def test_detects_free_plan_season_restriction(self):
+        self.assertTrue(is_plan_access_error({
+            "plan": "Free plans do not have access to this season, try from 2022 to 2024."
+        }))
+
+    def test_does_not_classify_unrelated_provider_errors_as_plan_limits(self):
+        self.assertFalse(is_plan_access_error({"token": "Invalid API key"}))
+
     def test_api_sports_budget_has_headroom(self):
         self.assertEqual(LIVE_FIXTURE_REQUESTS, 48)
         self.assertEqual(LIVE_STATS_REQUESTS, 18)
