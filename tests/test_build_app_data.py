@@ -27,6 +27,7 @@ class BuildAppDataQuotaTests(unittest.TestCase):
 
         self.assertEqual(app["quotaPauseUntil"], pause_until)
         self.assertIn("match-1", app["matches"])
+        self.assertNotIn("playerProfiles", app)
 
     def test_lineups_are_reused_from_the_dedicated_cache(self):
         lineups = {
