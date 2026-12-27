@@ -118,7 +118,7 @@ jobs:
           PY
       - name: Validar sintaxe dos scripts e modelos
         run: |
-          python3 -m py_compile scripts/sync_pitchapi.py scripts/sync_external_apis.py scripts/backtest_pitchapi.py
+          python3 -m py_compile scripts/sync_pitchapi.py scripts/sync_external_apis.py scripts/backtest_pitchapi.py scripts/backtest_historical.py
           node --check bets.js
           node --check pitchapi.js
           node --check sw.js
@@ -132,8 +132,10 @@ jobs:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
           APIFOOTBALL_PROXY: ${{ secrets.APIFOOTBALL_PROXY }}
         run: python3 scripts/sync_external_apis.py
-      - name: Avaliar previsões históricas (backtest cronológico)
-        run: python3 scripts/backtest_pitchapi.py
+      - name: Avaliar baselines walk-forward (PitchAPI e histórico de resultados)
+        run: |
+          python3 scripts/backtest_pitchapi.py
+          python3 scripts/backtest_historical.py
       - name: Guardar data.json sem perder alterações recentes na main
         run: |
           cp data.json /tmp/futlab-data.json
