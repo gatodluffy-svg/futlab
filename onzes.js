@@ -8,7 +8,6 @@
   const style = el("style");
   style.textContent = ".onze{margin-top:10px;padding-top:10px;border-top:1px solid rgba(127,127,127,.25);font-size:13px;line-height:1.45}" +
     ".onze strong{display:block}.onze p{margin:6px 0 0}.onze summary{cursor:pointer;padding:10px 0}.onze .aviso{color:#a15c00;font-weight:600}" +
-    ".onze-hist{display:block;font-size:12px;opacity:.75;margin-top:2px}";
   document.head.appendChild(style);
 
   function market(label, home, away) {
@@ -40,27 +39,18 @@
     });
   }
 
-  function compare(team, side, usual) {
-    const names = side.starters.map(p => p.name).join(", ");
+  function compare(team, side) {
+    const names = (side?.starters || []).map(p => p.name).join(", ");
     const box = el("p");
-    box.appendChild(el("strong", "", team + (side.formation ? " · " + side.formation : "")));
-    box.appendChild(el("span", "", names || "sem onze"));
-    if (!usual || usual.players.length === 0) {
-      box.appendChild(el("span", "onze-hist", "Sem histórico suficiente para comparar com o onze habitual."));
-      return { box, missing: 0 };
-    }
-    const today = new Set(side.starters.map(p => p.id));
-    const missing = usual.players.filter(p => !today.has(p.id));
-    const level = missing.length >= 5 ? "muita rotação" : missing.length >= 3 ? "alguma rotação" : "onze habitual";
-    box.appendChild(el("span", "onze-hist", "Comparado com os últimos " + usual.games + " jogos: " + level +
-      (missing.length ? ". Habituais fora do onze: " + missing.map(p => p.name).join(", ") + "." : ".")));
-    return { box, missing: missing.length };
+    box.appendChild(el("strong", "", team + (side?.formation ? " · " + side.formation : "")));
+    box.appendChild(el("span", "", names || "onze indisponível"));
+    return box;
   }
 
   function lineupBlock(section, home, away) {
     if (!lineups) return;
     const match = Object.values(lineups.matches || {}).find(m => norm(m.homeName) === norm(home) && norm(m.awayName) === norm(away));
-    const sig = match ? match.checkedAt + JSON.stringify(match.usual) : "sem";
+    const sig = match ? JSON.stringify([match.checkedAt, match.home, match.away]) : "sem";
     let block = section.querySelector(".onze");
     if (block && block.dataset.sig === sig) return;
     const open = !!block?.querySelector("details")?.open;
@@ -84,20 +74,10 @@
       block.appendChild(el("p", "aviso",
         "Esta previsão não foi atualizada há mais de 3 horas (ou tem uma data inválida). Pode já não corresponder às escolhas atuais."));
     }
-    const h = compare(home, match.home, match.usual?.home), a = compare(away, match.away, match.usual?.away);
-    const rotated = [[home, h.missing], [away, a.missing]].filter(x => x[1] >= 3).map(x => x[0]);
-    const known = match.usual?.home?.players.length && match.usual?.away?.players.length;
-    const assessment = rotated.length
-      ? "Cuidado: " + rotated.join(" e ") + " muda vários titulares. O TOP 3 não conta com isso e é menos fiável."
-      : stalePrediction
-        ? "Como esta previsão está antiga, não é possível avaliar a rotação atual nem validar o TOP 3 com estes onzes."
-        : known ? "Os onzes são próximos do habitual: não há aqui motivo extra para desconfiar do TOP 3."
-          : "Não dá para avaliar se este onze muda o TOP 3.";
-    block.appendChild(el("p", rotated.length || stalePrediction ? "aviso" : "", assessment));
     const details = el("details");
     details.open = open;
     details.appendChild(el("summary", "", "Ver os dois onzes"));
-    details.append(h.box, a.box);
+    details.append(compare(home, match.home), compare(away, match.away));
     block.appendChild(details);
   }
 
