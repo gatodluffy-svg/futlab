@@ -307,7 +307,7 @@ const norm=s=>{
       }).slice(0,5);
       if(played.length){
         const hrow=document.createElement("small");
-        hrow.textContent="H2H nos últimos 3 anos ("+(h2h.total_matches??played.length)+" confrontos no histórico): "+played.map(x=>{
+        hrow.textContent="H2H nos últimos 3 anos ("+(h2h.total_matches??played.length)+" confrontos no histórico; "+(h2h.home_wins??"—")+" vitórias casa, "+(h2h.draws??"—")+" empates, "+(h2h.away_wins??"—")+" vitórias fora): "+played.map(x=>{
           const hn=objectName(x.home_team)||objectName(x.home)||x.home_name||"Casa";
           const an=objectName(x.away_team)||objectName(x.away)||x.away_name||"Fora";
           const date=x.date||x.time_utc||"";
@@ -316,7 +316,9 @@ const norm=s=>{
         contextBody.appendChild(hrow);
       }else{
         const hrow=document.createElement("small");
-        hrow.textContent=h2h&&Number(h2h.total_matches)===0
+        hrow.textContent=h2h&&Number(h2h.total_matches)>0
+          ?"H2H histórico: "+h2h.total_matches+" jogos · "+(h2h.home_wins??"—")+" vitórias casa · "+(h2h.draws??"—")+" empates · "+(h2h.away_wins??"—")+" vitórias fora; sem resultados recentes dentro dos últimos 3 anos."
+          :h2h&&Number(h2h.total_matches)===0
           ?"H2H: a PitchAPI não encontrou confrontos anteriores entre estas equipas."
           :"H2H: histórico recente não disponível na resposta da API.";
         contextBody.appendChild(hrow);
