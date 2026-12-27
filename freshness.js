@@ -76,7 +76,7 @@
       const hasFuture = ageData < -5 * 60 * 1000 || agePitch < -5 * 60 * 1000;
       state.textContent = hasFuture ? "Relógio/dados com data futura" : staleData ? "Dados reais desatualizados" : stalePitch ? "Análise xG desatualizada/indisponível" : staleLive ? "Placar em direto desatualizado" : staleLiveStats ? "Estatísticas live indisponíveis/desatualizadas" : staleLineups ? "Dados recentes · onzes a rever" : "Dados reais e análise xG atualizados";
       meta.classList.toggle("is-stale", staleData || stalePitch || staleLineups || hasFuture || staleLive || staleLiveStats);
-      meta.classList.toggle("is-fresh", !staleData && !stalePitch && !staleLineups && !hasFuture && !staleLiveStats);
+      meta.classList.toggle("is-fresh", !staleData && !stalePitch && !staleLineups && !hasFuture && !staleLive && !staleLiveStats);
       meta.title = "Data e hora apresentadas no fuso local do dispositivo. Os onzes podem ser previstos ou oficiais, conforme a fonte.";
     } catch (error) {
       state.textContent = "Não foi possível verificar o servidor";
