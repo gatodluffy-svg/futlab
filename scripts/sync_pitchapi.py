@@ -699,6 +699,72 @@ for tid, obj in team_games.items():
         "sample": games
     }
 
+# Pass network e heatmaps: estrutura de circulação e zonas de ação, sem inferir
+# automaticamente que centralização significa qualidade ou domínio.
+network_by_team = {}
+heatmap_by_team = {}
+for rec in records.values():
+    if str(rec.get("status","")).lower() not in ("finished","ft","full_time"):
+        continue
+    details = rec.get("details") or {}
+    network_data = details.get("passNetwork") or {}
+    for network in network_data.get("networks",[]) if isinstance(network_data,dict) else []:
+        team = network.get("team") or {}
+        tid = team.get("id")
+        if not tid:
+            continue
+        bucket = network_by_team.setdefault(tid,{"matches":0,"centralization":[],"hubVotes":{},"hubStrength":[]})
+        bucket["matches"] += 1
+        central = network.get("centralization")
+        if isinstance(central,(int,float)):
+            bucket["centralization"].append(float(central))
+        nodes = network.get("nodes") or []
+        if nodes:
+            hub = max(nodes,key=lambda node:node.get("strength") if isinstance(node.get("strength"),(int,float)) else -1)
+            player = hub.get("player") or {}
+            name = player.get("name")
+            if name:
+                bucket["hubVotes"][name] = bucket["hubVotes"].get(name,0)+1
+            if isinstance(hub.get("strength"),(int,float)):
+                bucket["hubStrength"].append(float(hub["strength"]))
+    heatmap_data = details.get("heatmaps") or {}
+    grid = heatmap_data.get("grid") or {}
+    frame = grid.get("frame")
+    for team_heatmap in heatmap_data.get("teams",[]) if isinstance(heatmap_data,dict) else []:
+        team = team_heatmap.get("team") or {}
+        tid = team.get("id")
+        cells = team_heatmap.get("cells") or []
+        if not tid or frame not in ("acting_ltr","home_ltr"):
+            continue
+        total_actions = sum(cell[2] for cell in cells if isinstance(cell,list) and len(cell)>=3 and isinstance(cell[2],(int,float)))
+        if total_actions <= 0:
+            continue
+        side = team_heatmap.get("side")
+        def in_attacking_third(cell):
+            if not isinstance(cell,list) or len(cell)<3:
+                return False
+            x = cell[0]
+            attacking_x = x if frame == "acting_ltr" or side == "home" else (15-x)
+            return attacking_x >= 11
+        attacking_actions = sum(cell[2] for cell in cells if in_attacking_third(cell))
+        bucket = heatmap_by_team.setdefault(tid,{"matches":0,"attackingThirdPct":[]})
+        bucket["matches"] += 1
+        bucket["attackingThirdPct"].append(100*attacking_actions/total_actions)
+for tid, bucket in network_by_team.items():
+    if tid not in teams:
+        continue
+    hubs = bucket["hubVotes"]
+    teams[tid]["passNetworkMatches"] = bucket["matches"]
+    teams[tid]["passNetworkCentralization"] = round(sum(bucket["centralization"])/len(bucket["centralization"]),3) if bucket["centralization"] else None
+    teams[tid]["passNetworkHub"] = max(hubs,key=hubs.get) if hubs else None
+    teams[tid]["passNetworkHubMatches"] = hubs.get(teams[tid]["passNetworkHub"],0) if hubs else 0
+    teams[tid]["passNetworkHubStrength"] = round(sum(bucket["hubStrength"])/len(bucket["hubStrength"]),2) if bucket["hubStrength"] else None
+for tid, bucket in heatmap_by_team.items():
+    if tid not in teams:
+        continue
+    teams[tid]["heatmapMatches"] = bucket["matches"]
+    teams[tid]["heatmapAttackingThirdPct"] = round(sum(bucket["attackingThirdPct"])/len(bucket["attackingThirdPct"]),2) if bucket["attackingThirdPct"] else None
+
 # Perfis individuais recentes. Só agrega métricas padronizadas da API e normaliza por 90 minutos.
 # Não interpreta ausência de estatística como zero nem assume titularidade.
 def numeric_stat(obj, aliases):
