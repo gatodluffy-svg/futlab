@@ -2,7 +2,7 @@ import unittest
 
 from scripts.sync_lineups import (
     lineup_entry_from_cache, publication_due, quota_pause_active,
-    retain_history_for_window, signature, validate_pitchapi_cache,
+    retain_history_for_window, signature, update_history, validate_pitchapi_cache,
 )
 
 
