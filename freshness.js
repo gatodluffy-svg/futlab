@@ -47,21 +47,22 @@
     const staleLiveStats = activeLive.length > 0 && freshStats < activeLive.length;
     const futureTimestamp = dataAge < -5 * 60 * 1000;
 
-    let state = "Fontes de dados dentro dos limites de atualização";
+    let state = "Calendário atualizado recentemente";
     if (futureTimestamp) state = "Relógio ou dados com data futura";
     else if (staleData) state = "Calendário de jogos desatualizado";
     else if (staleLive) state = "Há jogos em curso sem dados live recentes";
-    else if (staleLiveStats) state = "Estatísticas de jogos live desatualizadas";
+    else if (staleLiveStats) state = "Estatísticas de jogos em direto desatualizadas";
 
 
-    const dataLabel = "Calendário: " + matches.length.toLocaleString("pt-PT") +
-      " jogos · " + leagues.size + " ligas · " + fmt(data?.updatedAt);
-    const liveLabel = "Em direto: " + calendarLive.length + " jogos em curso · " +
-      activeLive.length + " com feed live · " +
-      (liveAt ? "última resposta " + fmt(liveAt) : "sem resposta live válida") +
-      (missingLiveFeed ? " · sem feed em " + missingLiveFeed : "") +
-      (staleLive ? " · desatualizado" : "") +
-      (activeLive.length ? " · estatísticas recentes " + freshStats + "/" + activeLive.length : "");
+    const dataLabel = "Jogos e resultados: " + matches.length.toLocaleString("pt-PT") +
+      " jogos em " + leagues.size + " ligas · atualizado " + fmt(data?.updatedAt);
+    const liveLabel = calendarLive.length === 0
+      ? "Em direto: sem jogos em curso neste momento · última verificação " + (liveAt ? fmt(liveAt) : "indisponível")
+      : "Em direto: " + activeLive.length + "/" + calendarLive.length + " jogos com feed" +
+        (missingLiveFeed ? " · " + missingLiveFeed + " sem feed" : "") +
+        " · última resposta " + (liveAt ? fmt(liveAt) : "indisponível") +
+        (staleLive ? " · dados atrasados" : "") +
+        (activeLive.length ? " · estatísticas recentes " + freshStats + "/" + activeLive.length : "");
     return {
       state,
       stale: {
@@ -73,7 +74,7 @@
       labels: {
         data: dataLabel,
         live: liveLabel,
-        prediction: "TOP 3: calculado nesta sessão · " + fmt(sessionPredictionAt)
+        prediction: "TOP 3: previsões calculadas ao abrir esta sessão · " + fmt(sessionPredictionAt)
       },
       counts: {
         matches: matches.length,
