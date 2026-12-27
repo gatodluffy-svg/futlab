@@ -44,7 +44,7 @@ class LiveStateTests(unittest.TestCase):
 
 from scripts.api_quota import (
     PROVIDER_DAILY_LIMIT, LIVE_FIXTURE_REQUESTS, LIVE_STATS_REQUESTS,
-    EXTERNAL_DAILY_REQUESTS, MAX_DAILY_REQUESTS,
+    EXTERNAL_DAILY_REQUESTS, MAX_DAILY_REQUESTS, should_refresh_fixture_cache,
 )
 
 class ApiQuotaTests(unittest.TestCase):
@@ -90,3 +90,42 @@ class LiveMergeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class ExternalFixtureCacheTests(unittest.TestCase):
+    def setUp(self):
+        from datetime import datetime, timezone
+        self.now = datetime(2026, 12, 27, 18, 30, tzinfo=timezone.utc)
+        self.today = "2026-12-27"
+
+    def test_retries_uninitialised_empty_same_day_cache_when_matches_are_upcoming(self):
+        self.assertTrue(should_refresh_fixture_cache(
+            self.today, self.today, 12, [], "not_checked", None, None, self.now
+        ))
+
+    def test_does_not_repeat_a_valid_recent_empty_provider_response(self):
+        self.assertFalse(should_refresh_fixture_cache(
+            self.today, self.today, 12, [], "success",
+            "2026-12-27T17:00:00Z", None, self.now
+        ))
+
+    def test_retries_empty_success_after_six_hours(self):
+        self.assertTrue(should_refresh_fixture_cache(
+            self.today, self.today, 12, [], "success",
+            "2026-12-27T10:00:00Z", None, self.now
+        ))
+
+    def test_retry_after_backoff_wins(self):
+        self.assertFalse(should_refresh_fixture_cache(
+            self.today, self.today, 12, [], "not_checked", None,
+            "2026-12-27T19:00:00Z", self.now
+        ))
+
+    def test_reuses_nonempty_cache_for_the_same_day(self):
+        self.assertFalse(should_refresh_fixture_cache(
+            self.today, self.today, 12, [{"fixture": 1}], "success",
+            "2026-12-27T10:00:00Z", None, self.now
+        ))
+
+
