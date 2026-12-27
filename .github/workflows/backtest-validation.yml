@@ -5,12 +5,14 @@ on:
     paths:
       - 'data.json'
       - 'scripts/backtest_historical.py'
+      - 'scripts/backtest_pitchapi.py'
       - '.github/workflows/backtest-validation.yml'
   push:
     branches: [main]
     paths:
       - 'data.json'
       - 'scripts/backtest_historical.py'
+      - 'scripts/backtest_pitchapi.py'
       - '.github/workflows/backtest-validation.yml'
   workflow_dispatch:
 permissions:

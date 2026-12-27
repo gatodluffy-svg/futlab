@@ -20,4 +20,5 @@ assert.ok(picks.some(x => x.label.includes("Casa Teste")), "rótulos usam equipa
 const fractional = window.FutLabTop3(match, { ...input, probs: [0.55, 0.25, 0.20], lh: 0.1, la: 0.1, over25: 0.5, btts: 0.5 }, false);
 assert.equal(fractional.find(x => x.market === "Resultado").prob, 55, "normaliza probabilidades expressas como frações");
 assert.deepEqual(window.FutLabTop3(match, { ...input, probs: [0, 0, 0] }, false), [], "rejeita distribuição sem probabilidade");
+assert.deepEqual(window.FutLabTop3(match, { ...input, probs: [-0.1, 0.6, 0.5] }, false), [], "rejeita probabilidades negativas");
 console.log("TOP3 MODEL TESTS: PASS");
