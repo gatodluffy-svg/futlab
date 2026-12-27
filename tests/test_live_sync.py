@@ -35,9 +35,10 @@ class AppSnapshotTests(unittest.TestCase):
         snapshot = build_app_data(source)
         context = snapshot["matches"]["fixture"]["context"]
         self.assertIn("standings", context)
-        self.assertIn("h2h", context)
+        self.assertNotIn("h2h", context)
         self.assertNotIn("apiFootball", context)
         self.assertNotIn("weather", context)
+        self.assertIsNone(snapshot["matches"]["fixture"]["details"]["lineups"])
         self.assertNotIn("providerStatus", snapshot)
 
 
