@@ -17,6 +17,9 @@ def build_app_data(data, lineups_data=None):
         # Keep the application snapshot limited to the active, supported sources.
         context.pop("apiFootball", None)
         context.pop("weather", None)
+        context.pop("summary", None)
+        context.pop("h2h", None)
+        context.pop("refereeProfile", None)
         # Reuse the dedicated onzes.yml cache instead of requesting the
         # same PitchAPI lineup endpoint again in the statistics workflow.
         lineup_entry = lineup_matches.get(str(key))
