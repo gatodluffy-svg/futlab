@@ -198,14 +198,18 @@ for dt, m in upcoming:
 # Build rolling team indicators from shot-level xG, retaining the ten latest matches.
 team_games = {}
 for rec in records.values():
-    if str(rec.get("status","")).lower() != "finished":
+    if str(rec.get("status","")).lower() not in ("finished","ft","full_time"):
         continue
-    shots_data = (rec.get("details") or {}).get("shots") or {}
-    periods = unwrap_list(shots_data, "periods")
     home = rec.get("home_team") or {}
     away = rec.get("away_team") or {}
     if not home.get("id") or not away.get("id"):
         continue
+    try:
+        hg, ag = int(rec.get("score_home")), int(rec.get("score_away"))
+    except (TypeError, ValueError):
+        hg = ag = None
+    shots_data = (rec.get("details") or {}).get("shots") or {}
+    periods = unwrap_list(shots_data, "periods")
     sums = {home["id"]: {"xg":0.0,"xgot":0.0,"shots":0},
             away["id"]: {"xg":0.0,"xgot":0.0,"shots":0}}
     for period in periods:
@@ -219,11 +223,13 @@ for rec in records.values():
             if isinstance(shot.get("expected_goals_on_target"), (int,float)):
                 sums[tid]["xgot"] += shot["expected_goals_on_target"]
     stamp = rec.get("time_utc") or ""
-    for team, opp in ((home,away),(away,home)):
-        v = sums[team["id"]]
-        o = sums[opp["id"]]
+    for team, opp, gf, ga, is_home in (
+        (home,away,hg,ag,True),(away,home,ag,hg,False)
+    ):
+        v, o = sums[team["id"]], sums[opp["id"]]
         team_games.setdefault(team["id"], {"name":team.get("name"),"games":[]})["games"].append({
-            "date":stamp, "xgFor":v["xg"], "xgAgainst":o["xg"],
+            "date":stamp, "home":is_home, "goalsFor":gf, "goalsAgainst":ga,
+            "xgFor":v["xg"], "xgAgainst":o["xg"],
             "shotsFor":v["shots"], "shotsAgainst":o["shots"],
             "xgotFor":v["xgot"]
         })
@@ -233,14 +239,33 @@ for tid, obj in team_games.items():
     games = sorted(obj["games"], key=lambda x:x["date"])[-10:]
     if not games:
         continue
-    n = len(games)
+    valid = [g for g in games if g["goalsFor"] is not None and g["goalsAgainst"] is not None]
+    def outcome(g):
+        return "V" if g["goalsFor"] > g["goalsAgainst"] else "E" if g["goalsFor"] == g["goalsAgainst"] else "D"
+    def average(items, key):
+        vals = [g[key] for g in items if isinstance(g.get(key),(int,float))]
+        return round(sum(vals)/len(vals),2) if vals else None
+    home_games = [g for g in games if g["home"]]
+    away_games = [g for g in games if not g["home"]]
+    last5 = valid[-5:]
     teams[tid] = {
-        "name": obj.get("name"), "matches": n,
-        "xgFor": round(sum(g["xgFor"] for g in games)/n, 2),
-        "xgAgainst": round(sum(g["xgAgainst"] for g in games)/n, 2),
-        "shotsFor": round(sum(g["shotsFor"] for g in games)/n, 1),
-        "shotsAgainst": round(sum(g["shotsAgainst"] for g in games)/n, 1),
-        "xgotFor": round(sum(g["xgotFor"] for g in games)/n, 2),
+        "name": obj.get("name"), "matches": len(games),
+        "xgFor": average(games,"xgFor"), "xgAgainst": average(games,"xgAgainst"),
+        "shotsFor": average(games,"shotsFor"), "shotsAgainst": average(games,"shotsAgainst"),
+        "xgotFor": average(games,"xgotFor"),
+        "goalsFor": average(valid,"goalsFor"), "goalsAgainst": average(valid,"goalsAgainst"),
+        "form": "".join(outcome(g) for g in last5),
+        "wins": sum(1 for g in last5 if outcome(g)=="V"),
+        "draws": sum(1 for g in last5 if outcome(g)=="E"),
+        "losses": sum(1 for g in last5 if outcome(g)=="D"),
+        "home": {"matches":len(home_games),"xgFor":average(home_games,"xgFor"),
+                 "xgAgainst":average(home_games,"xgAgainst"),
+                 "goalsFor":average(home_games,"goalsFor"),
+                 "goalsAgainst":average(home_games,"goalsAgainst")},
+        "away": {"matches":len(away_games),"xgFor":average(away_games,"xgFor"),
+                 "xgAgainst":average(away_games,"xgAgainst"),
+                 "goalsFor":average(away_games,"goalsFor"),
+                 "goalsAgainst":average(away_games,"goalsAgainst")},
         "sample": games
     }
 
