@@ -6,6 +6,7 @@ on:
       - 'pitchapi.js'
       - 'index.html'
       - 'sw.js'
+      - 'freshness.js'
       - 'scripts/*.py'
       - '.github/workflows/validar-codigo.yml'
   pull_request:
@@ -29,4 +30,5 @@ jobs:
           node --check bets.js
           node --check pitchapi.js
           node --check sw.js
+          node --check freshness.js
           python3 scripts/validate_frontend.py
