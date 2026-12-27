@@ -15,7 +15,7 @@ const norm=s=>{
   .replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
  return aliases[raw]||raw;
 };
-  let byName={}, pitchMatches={}, playerProfiles={}, providerStatus={};
+  let byName={}, pitchMatches={}, playerProfiles={};
   const fmt=v=>(v===null||v===undefined||v==="")?"—":Number.isFinite(Number(v))?Number(v).toFixed(2):"—";
   const daysBetween=(a,b)=>{const x=Date.parse(a),y=Date.parse(b);return Number.isFinite(x)&&Number.isFinite(y)?Math.max(0,(x-y)/86400000):null;};
   const playerProfile=(p,teamId)=>p?.player_id?playerProfiles[String(p.player_id)+":"+String(teamId||"")]:null;
@@ -131,23 +131,6 @@ const norm=s=>{
       playerForm.className="pitch-xg-note";
       playerForm.textContent="Forma individual recente (janela até 60 dias): "+names[0]+" — "+lineupPlayerSummary(lineups?.home,fixture?.home_team?.id)+" "+names[1]+" — "+lineupPlayerSummary(lineups?.away,fixture?.away_team?.id);
       panel.appendChild(playerForm);
-      const apiFootball=fixture?.context?.apiFootball||{};
-      const apiFootballStatus=providerStatus.apiFootball||{};
-      const absences=document.createElement("small");
-      absences.className="pitch-xg-note";
-      if(Array.isArray(apiFootball.injuries)){
-        const missing=apiFootball.injuries.filter(x=>(x.player?.type||"").toLowerCase().includes("missing"));
-        const doubtful=apiFootball.injuries.filter(x=>(x.player?.type||"").toLowerCase().includes("question"));
-        const describe=x=>(x.player?.name||"Jogador")+" ("+(x.player?.reason||x.player?.type||"motivo não indicado")+")";
-        absences.textContent=missing.length?"Ausências reportadas: "+missing.map(describe).join("; ")+". "+(doubtful.length?"Dúvidas: "+doubtful.map(describe).join("; "):""):"A API-Football não devolveu ausências registadas; isso não confirma que o plantel esteja completo.";
-      }else if(apiFootball.injuriesUnavailable){
-        absences.textContent="Lesões/castigos: "+apiFootball.injuriesUnavailable+".";
-      }else if(apiFootballStatus.fixturesStatus==="plan_limited"){
-        absences.textContent="Lesões/castigos: indisponíveis porque o plano API-Football associado não autoriza dados da época atual. É necessária uma subscrição com acesso à época 2026/27.";
-      }else{
-        absences.textContent="Lesões/castigos: API-Football ainda não está configurada. Para ativar, adicionar o segredo APIFOOTBALL_KEY ao GitHub; nunca colocar a chave no site.";
-      }
-      panel.appendChild(absences);
       // Avaliação transparente: robustez da análise e cobertura dos dados são dimensões diferentes.
       const top3=card.querySelector(".top3bets");
       if(top3 && !top3.querySelector(".pitch-assessment")){
@@ -250,7 +233,7 @@ const norm=s=>{
       panel.appendChild(disclaimer);
       const checklist=document.createElement("small");
       checklist.className="pitch-xg-note";
-      checklist.textContent="Entram atualmente nas probabilidades TOP 3: xG/xGA e npxG, xGOT, forma e golos recentes, divisão casa/fora, Elo, xT/xAG, xG de bolas paradas, percentagem de defesas validada, posse/controlo territorial e descanso. A primeira parte usa xG específico quando há amostra. Dados recolhidos mas apenas contextuais (não alteram ainda as probabilidades): H2H, classificação, momentum, heatmaps, rede de passes, carga física, duelos/cartões, estilo tático, forma individual, árbitro, estádio, meteorologia, lesões, odds e previsão externa. Alinhamentos só são confirmados quando a API o indica. A confiança avalia a robustez dos inputs do modelo; a cobertura inclui também indicadores contextuais. O backtest ainda não valida o TOP 3 completo.";
+      checklist.textContent="Entram atualmente nas probabilidades TOP 3: xG/xGA e npxG, xGOT, forma e golos recentes, divisão casa/fora, Elo, xT/xAG, xG de bolas paradas, percentagem de defesas validada, posse/controlo territorial e descanso. A primeira parte usa xG específico quando há amostra. Dados contextuais disponíveis (não alteram ainda as probabilidades): H2H, classificação, momentum, heatmaps, rede de passes, carga física, duelos/cartões, estilo tático, forma individual e árbitro. Alinhamentos só são confirmados quando a API o indica. A confiança avalia a robustez dos inputs do modelo; a cobertura inclui também indicadores contextuais. O backtest ainda não valida o TOP 3 completo.";
       panel.appendChild(checklist);
       if(backtest){
         const bt=document.createElement("small");
@@ -275,7 +258,7 @@ const norm=s=>{
       const extra=document.createElement("details");
       extra.className="pitch-context";
       const summaryEl=document.createElement("summary");
-      summaryEl.textContent="Contexto do jogo · classificação, H2H, estádio e arbitragem";
+      summaryEl.textContent="Contexto do jogo · classificação, H2H e arbitragem";
       extra.appendChild(summaryEl);
       const contextBody=document.createElement("div");
       contextBody.className="pitch-context-body";
@@ -291,21 +274,9 @@ const norm=s=>{
       const meta=context.summary||{};
       const objectName=v=>typeof v==="string"?v:(v&&typeof v==="object"?(v.name||v.short_name||v.title||""):"");
       const referee=objectName(meta.referee);
-      const stadium=objectName(meta.stadium)||objectName(meta.venue);
-      const city=meta.stadium?.city||meta.venue?.city||meta.city||"";
-      const surface=meta.stadium?.surface||meta.stadium?.pitch_type||meta.venue?.surface||"";
-      const dimensions=meta.stadium?.dimensions||meta.venue?.dimensions||"";
-      const capacity=meta.stadium?.capacity||meta.venue?.capacity||"";
-      const venueDetails=apiFootball.venueDetails||{};
       const venueRow=document.createElement("small");
-      venueRow.textContent="Árbitro: "+(referee||"não indicado pela API")+". Estádio: "+(stadium||apiFootball.venue?.name||"não indicado pela API")+(city?" · "+city:"")+(venueDetails.surface?" · piso: "+venueDetails.surface:"")+(venueDetails.capacity?" · capacidade: "+Number(venueDetails.capacity).toLocaleString("pt-PT"):"")+". Dimensões do relvado e condição real: sem dados confirmados.";
+      venueRow.textContent="Árbitro: "+(referee||"não indicado pela API")+".";
       contextBody.appendChild(venueRow);
-      const travel=apiFootball.travel;
-      const travelRow=document.createElement("small");
-      travelRow.textContent=travel
-        ?"Deslocação geográfica aproximada (linha reta): "+(travel.homeTeamCity||"cidade da equipa da casa indisponível")+" → estádio "+(travel.homeDistanceKm===null?"—":fmt(travel.homeDistanceKm)+" km")+"; "+(travel.awayTeamCity||"cidade da equipa visitante indisponível")+" → estádio "+(travel.awayDistanceKm===null?"—":fmt(travel.awayDistanceKm)+" km")+". Não é distância de estrada/voo."
-        :"Distância de viagem: sem cidades de origem confirmadas.";
-      contextBody.appendChild(travelRow);
       const profile=context.refereeProfile;
       const profileRow=document.createElement("small");
       profileRow.textContent=profile
@@ -343,35 +314,8 @@ const norm=s=>{
           :"H2H: histórico recente não disponível na resposta da API.";
         contextBody.appendChild(hrow);
       }
-      if(apiFootballStatus.fixturesStatus==="plan_limited"){
-        const providerNotice=document.createElement("small");
-        providerNotice.className="pitch-xg-note";
-        providerNotice.textContent="Estado da API-Football: o plano atual não permite consultar a época 2026/27. A integração foi pausada para não gastar quota; lesões, odds e previsões externas só ficam disponíveis com um plano que inclua a época atual.";
-        contextBody.appendChild(providerNotice);
-      }
-      const externalOdds=apiFootball.odds||[];
-      const oddsBooks=externalOdds.flatMap(x=>x.bookmakers||[]);
-      const oddsMarkets=oddsBooks.flatMap(book=> (book.bets||[]).map(bet=>({book:book.name,name:bet.name,values:bet.values||[]})));
-      const oddsRow=document.createElement("small");
-      oddsRow.textContent=oddsMarkets.length
-        ?"Odds de mercado (referência externa, não entram automaticamente no modelo): "+oddsBooks.length+" casas · "+oddsMarkets.slice(0,4).map(m=>m.book+" — "+m.name+": "+m.values.slice(0,4).map(v=>v.value+" "+v.odd).join(", ")).join(" | ")
-        :apiFootball.oddsUnavailable?"Odds pré-jogo: "+apiFootball.oddsUnavailable+".":apiFootballStatus.fixturesStatus==="plan_limited"?"Odds pré-jogo: indisponíveis no plano API-Football atual para a época 2026/27.":"Odds pré-jogo: sem cotações devolvidas pela API-Football ou integração ainda não configurada.";
-      contextBody.appendChild(oddsRow);
-      const predictionRows=apiFootball.prediction||[];
-      const prediction=predictionRows[0]?.predictions;
-      const predictionRow=document.createElement("small");
-      predictionRow.textContent=prediction
-        ?"Modelo independente API-Football (comparação, não combinado): vencedor previsto "+(prediction.winner?.name||"—")+" · probabilidades "+(prediction.percent?.home||"—")+" casa / "+(prediction.percent?.draw||"—")+" empate / "+(prediction.percent?.away||"—")+" fora · "+(prediction.advice||"sem conselho textual")+"."
-        :apiFootball.predictionUnavailable?"Previsão externa: "+apiFootball.predictionUnavailable+".":apiFootballStatus.fixturesStatus==="plan_limited"?"Previsão externa independente: indisponível no plano API-Football atual para a época 2026/27.":"Previsão externa independente: indisponível.";
-      contextBody.appendChild(predictionRow);
-      const weather=fixture?.context?.weather;
-      const weatherRow=document.createElement("small");
-      weatherRow.textContent=weather
-        ?"Meteorologia prevista em "+weather.city+": "+weather.description+" · "+fmt(weather.temperatureC)+" °C · probabilidade de precipitação "+fmt(weather.precipitationProbability)+"% · vento "+fmt(weather.windKmh)+" km/h (rajadas "+fmt(weather.windGustKmh)+"). Fonte: Open-Meteo. Não descreve o estado do relvado."
-        :"Meteorologia: sem coordenadas/cidade do estádio confirmadas para este jogo.";
-      contextBody.appendChild(weatherRow);
       const limitations=document.createElement("small");
-      limitations.textContent="Ainda sem dados fiáveis sobre estado real do relvado, dimensões, lotação, minutos acumulados de todos os jogadores, profundidade qualitativa do banco, regressos não comunicados, viagens efetivas, ambiente interno ou motivação subjetiva. A forma individual só é apresentada quando existem estatísticas de jogadores e alinhamento disponível. O perfil do árbitro é calculado apenas nos jogos com eventos e amostra identificada; não é uma previsão disciplinar.";
+      limitations.textContent="A análise não dispõe de dados fiáveis sobre estado real do relvado, dimensões, lotação, minutos acumulados de todos os jogadores, profundidade qualitativa do banco, regressos não comunicados, viagens efetivas, ambiente interno ou motivação subjetiva. A forma individual só é apresentada quando existem estatísticas de jogadores e alinhamento disponível. O perfil do árbitro é calculado apenas nos jogos com eventos e amostra identificada; não é uma previsão disciplinar.";
       contextBody.appendChild(limitations);
       extra.appendChild(contextBody);
       panel.appendChild(extra);
@@ -387,7 +331,6 @@ const norm=s=>{
     if(!data||!data.teams) return;
     window.FutLabBacktest=backtest;
     window.FutLabPitchBaseline=pitchBaseline;
-    providerStatus=data.providerStatus||{};
     Object.values(data.teams).forEach(t=>{if(t.name) byName[norm(t.name)]=t;});
     pitchMatches=data.matches||{};
     playerProfiles=data.playerProfiles||{};
