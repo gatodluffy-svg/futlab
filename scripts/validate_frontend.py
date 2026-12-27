@@ -47,7 +47,7 @@ if pitch_path.exists():
             if key == "savePct" and "saveMatches" not in team:
                 continue  # ficheiros antigos podem conter taxas inconsistentes; a nova sync aplica validação
             assert value is None or 0 <= value <= 100, f"{key} fora de 0-100"
-for filename in ("bets.js","pitchapi.js","sw.js","freshness.js"):
+for filename in ("bets.js","pitchapi.js","sw.js","freshness.js","match-center.js"):
     subprocess.run(["node","--check",filename],check=True)
 
 collector = ScriptCollector()
