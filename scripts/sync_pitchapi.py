@@ -894,6 +894,8 @@ for rec in records.values():
     advanced_players = details.get("advancedPlayers") or {}
     adv_rows = advanced_players.get("players", []) if isinstance(advanced_players,dict) else []
     raw_players = details.get("players") or []
+    if isinstance(raw_players,dict):
+        raw_players = raw_players.get("players") or []
     raw_by_id = {}
     for raw_row in raw_players if isinstance(raw_players,list) else []:
         raw_player = raw_row.get("player") or {}
