@@ -62,7 +62,18 @@ const norm=s=>{
           const rest=document.createElement("small");
           const restDays=fixture?daysBetween(fixture.time_utc,t.lastPlayed):null;
           rest.textContent=restDays===null?"Descanso: indisponível":"Descanso observado: "+restDays.toFixed(1)+" dias (competições cobertas)";
-          item.append(p,q,r,venue,strength,first,rest);
+          const territory=document.createElement("small");
+          territory.textContent="Posse "+fmt(t.possession)+"% · controlo do último terço "+fmt(t.fieldTilt)+"% · entradas no último terço "+fmt(t.finalThirdEntries)+"/jogo · entradas na área "+fmt(t.boxEntries)+"/jogo";
+          const passing=document.createElement("small");
+          passing.textContent="Precisão de passe "+fmt(t.passAccuracy)+"% · passes para a área "+fmt(t.passesIntoBox)+"/jogo · PPDA "+fmt(t.ppda);
+          const efficiency=document.createElement("small");
+          efficiency.textContent="Conversão de remates "+fmt(t.conversionRate)+"% · defesas do guarda-redes "+fmt(t.savePct)+"% · cantos "+fmt(t.corners)+"/jogo";
+          const setplay=document.createElement("small");
+          setplay.textContent="xG de bola parada "+fmt(t.xgSetPlay)+" · xG concedido em bolas paradas "+fmt(t.xgAgainstSetPlay)+" · xG de jogo corrido "+fmt(t.xgOpenPlay);
+          const style=document.createElement("small");
+          const styleName=(t.passesPerSequence>=4.2&&t.directSpeed<2)?"construção mais apoiada":(t.directSpeed>=2.1||t.directAttacks>=4)?"tendência mais vertical/direta":"estilo misto ou sem amostra suficiente";
+          style.textContent="Indicadores táticos: "+styleName+" · passes por sequência "+fmt(t.passesPerSequence)+" · velocidade direta "+fmt(t.directSpeed)+" · linha defensiva média "+fmt(t.avgDefensiveActionX)+" m";
+          item.append(p,q,r,venue,strength,first,rest,territory,passing,efficiency,setplay,style);
         } else {
           const p=document.createElement("small"); p.textContent="Sem amostra avançada disponível";
           item.appendChild(p);
@@ -171,6 +182,56 @@ const norm=s=>{
           :"Backtest de referência xG: "+backtest.predictions+" previsões · Brier 1X2 "+fmt(backtest.brier1x2)+" · Log loss "+fmt(backtest.logLoss1x2)+". Não representa a calibração do TOP 3 completo.";
         panel.appendChild(bt);
       }
+      // Contexto de competição e H2H, recolhido por jogo e sem inferir motivação.
+      const context=fixture?.context||{};
+      const extra=document.createElement("details");
+      extra.className="pitch-context";
+      const summaryEl=document.createElement("summary");
+      summaryEl.textContent="Contexto do jogo · classificação, H2H, estádio e arbitragem";
+      extra.appendChild(summaryEl);
+      const contextBody=document.createElement("div");
+      contextBody.className="pitch-context-body";
+      const table=context.standings;
+      if(table?.home||table?.away){
+        const row=document.createElement("small");
+        const sideText=(x)=>x?(x.position+".º · "+x.points+" pts · "+x.played+" jogos · DG "+(x.goalDifference>0?"+":"")+x.goalDifference):"classificação indisponível";
+        row.textContent="Classificação ("+(table.league||"liga")+"): "+names[0]+" — "+sideText(table.home)+"; "+names[1]+" — "+sideText(table.away)+".";
+        contextBody.appendChild(row);
+      }else{
+        const row=document.createElement("small");row.textContent="Classificação: indisponível para este jogo.";contextBody.appendChild(row);
+      }
+      const meta=context.summary||{};
+      const objectName=v=>typeof v==="string"?v:(v&&typeof v==="object"?(v.name||v.short_name||v.title||""):"");
+      const referee=objectName(meta.referee);
+      const stadium=objectName(meta.stadium)||objectName(meta.venue);
+      const city=meta.stadium?.city||meta.venue?.city||meta.city||"";
+      const refereeRow=document.createElement("small");
+      refereeRow.textContent="Árbitro: "+(referee||"não indicado pela API")+". Estádio: "+(stadium||"não indicado pela API")+(city?" · "+city:"")+".";
+      contextBody.appendChild(refereeRow);
+      const h2h=context.h2h||{};
+      let h2hRows=[];
+      if(Array.isArray(h2h))h2hRows=h2h;
+      else for(const key of ["matches","history","meetings","results","head_to_head","h2h"]){
+        if(Array.isArray(h2h[key])){h2hRows=h2h[key];break;}
+      }
+      const played=h2hRows.filter(x=>x&&x.finished!==false&&x.score_home!==null&&x.score_home!==undefined&&x.score_away!==null&&x.score_away!==undefined).slice(0,5);
+      if(played.length){
+        const hrow=document.createElement("small");
+        hrow.textContent="Confrontos diretos recentes: "+played.map(x=>{
+          const hn=objectName(x.home_team)||objectName(x.home)||x.home_name||"Casa";
+          const an=objectName(x.away_team)||objectName(x.away)||x.away_name||"Fora";
+          const date=x.date||x.time_utc||"";
+          return (date?String(date).slice(0,10)+" · ":"")+hn+" "+x.score_home+"–"+x.score_away+" "+an;
+        }).join(" | ")+".";
+        contextBody.appendChild(hrow);
+      }else{
+        const hrow=document.createElement("small");hrow.textContent="H2H: histórico não disponível ou sem resultados confirmados na resposta da API.";contextBody.appendChild(hrow);
+      }
+      const limitations=document.createElement("small");
+      limitations.textContent="Não há feed fiável ligado para lesões/castigos, minutos individuais acumulados, profundidade do banco, regressos, meteorologia, estado/dimensões do relvado, lotação, viagens ou crises internas. O árbitro é identificado quando fornecido, mas o seu perfil disciplinar ainda não é calculado. A classificação é contexto objetivo, não prova de motivação.";
+      contextBody.appendChild(limitations);
+      extra.appendChild(contextBody);
+      panel.appendChild(extra);
       const target=card.querySelector(".top3bets")||card.querySelector("footer")||card;
       target.insertAdjacentElement("afterend",panel);
     });
