@@ -8,7 +8,7 @@ matches = {}
 for key, m in data["matches"].items():
     if str(m.get("status") or "").lower() not in ("not_started", "scheduled", "upcoming"):
         continue
-    slim = {k: m.get(k) for k in ("status", "time_utc", "home_team", "away_team", "context")}
+    slim = {k: m.get(k) for k in ("status", "league", "time_utc", "home_team", "away_team", "context")}
     slim["details"] = {"lineups": (m.get("details") or {}).get("lineups")}
     matches[key] = slim
 app = {k: data.get(k) for k in ("source", "updatedAt", "teams", "playerProfiles")}
