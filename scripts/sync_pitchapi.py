@@ -109,7 +109,10 @@ for lid, label in LEAGUES.items():
             fixtures[mid] = m
 
 def parse_dt(m):
-    raw = m.get("time_utc") or m.get("date") or ""
+    if isinstance(m,dict):
+        raw = m.get("time_utc") or m.get("date") or ""
+    else:
+        raw = m or ""
     try:
         d = datetime.datetime.fromisoformat(raw.replace("Z","+00:00"))
         if d.tzinfo is None:
