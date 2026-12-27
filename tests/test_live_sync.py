@@ -5,6 +5,40 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.live_utils import mark_missing_live_matches, store_fixture_stats
 from merge_live import merge_live_data
+from build_app_data import build_app_data
+
+
+class AppSnapshotTests(unittest.TestCase):
+    def test_snapshot_keeps_active_pitchapi_context_and_drops_disabled_sources(self):
+        source = {
+            "source": "PitchAPI",
+            "updatedAt": "2026-12-27T18:00:00Z",
+            "teams": {"home": {"name": "Casa"}},
+            "playerProfiles": {},
+            "matches": {
+                "fixture": {
+                    "status": "not_started",
+                    "league": "Liga Portugal",
+                    "time_utc": "2026-12-28T18:00:00Z",
+                    "home_team": {"name": "Casa"},
+                    "away_team": {"name": "Fora"},
+                    "context": {
+                        "standings": {"league": "Liga Portugal"},
+                        "h2h": {"total_matches": 2},
+                        "apiFootball": {"fixtureId": 123, "odds": []},
+                        "weather": {"city": "Porto"},
+                    },
+                    "details": {"lineups": {"confirmed": False}},
+                }
+            },
+        }
+        snapshot = build_app_data(source)
+        context = snapshot["matches"]["fixture"]["context"]
+        self.assertIn("standings", context)
+        self.assertIn("h2h", context)
+        self.assertNotIn("apiFootball", context)
+        self.assertNotIn("weather", context)
+        self.assertNotIn("providerStatus", snapshot)
 
 
 class FixtureStatsCacheTests(unittest.TestCase):
@@ -44,24 +78,15 @@ class LiveStateTests(unittest.TestCase):
 
 from scripts.api_quota import (
     PROVIDER_DAILY_LIMIT, LIVE_FIXTURE_REQUESTS, LIVE_STATS_REQUESTS,
-    EXTERNAL_DAILY_REQUESTS, MAX_DAILY_REQUESTS, should_refresh_fixture_cache,
-    is_plan_access_error,
+    MAX_DAILY_REQUESTS, REQUESTS_HEADROOM,
 )
 
 class ApiQuotaTests(unittest.TestCase):
-    def test_detects_free_plan_season_restriction(self):
-        self.assertTrue(is_plan_access_error({
-            "plan": "Free plans do not have access to this season, try from 2022 to 2024."
-        }))
-
-    def test_does_not_classify_unrelated_provider_errors_as_plan_limits(self):
-        self.assertFalse(is_plan_access_error({"token": "Invalid API key"}))
-
-    def test_api_sports_budget_has_headroom(self):
+    def test_live_only_budget_has_clear_headroom(self):
         self.assertEqual(LIVE_FIXTURE_REQUESTS, 48)
         self.assertEqual(LIVE_STATS_REQUESTS, 18)
-        self.assertEqual(EXTERNAL_DAILY_REQUESTS, 29)
-        self.assertEqual(MAX_DAILY_REQUESTS, 95)
+        self.assertEqual(MAX_DAILY_REQUESTS, 66)
+        self.assertEqual(REQUESTS_HEADROOM, 34)
         self.assertLessEqual(MAX_DAILY_REQUESTS, PROVIDER_DAILY_LIMIT)
 
 
@@ -97,44 +122,5 @@ class LiveMergeTests(unittest.TestCase):
         self.assertEqual(target["matches"][0]["live"]["homeScore"], 4)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-
-class ExternalFixtureCacheTests(unittest.TestCase):
-    def setUp(self):
-        from datetime import datetime, timezone
-        self.now = datetime(2026, 12, 27, 18, 30, tzinfo=timezone.utc)
-        self.today = "2026-12-27"
-
-    def test_retries_uninitialised_empty_same_day_cache_when_matches_are_upcoming(self):
-        self.assertTrue(should_refresh_fixture_cache(
-            self.today, self.today, 12, [], "not_checked", None, None, self.now
-        ))
-
-    def test_does_not_repeat_a_valid_recent_empty_provider_response(self):
-        self.assertFalse(should_refresh_fixture_cache(
-            self.today, self.today, 12, [], "success",
-            "2026-12-27T17:00:00Z", None, self.now
-        ))
-
-    def test_retries_empty_success_after_six_hours(self):
-        self.assertTrue(should_refresh_fixture_cache(
-            self.today, self.today, 12, [], "success",
-            "2026-12-27T10:00:00Z", None, self.now
-        ))
-
-    def test_retry_after_backoff_wins(self):
-        self.assertFalse(should_refresh_fixture_cache(
-            self.today, self.today, 12, [], "not_checked", None,
-            "2026-12-27T19:00:00Z", self.now
-        ))
-
-    def test_reuses_nonempty_cache_for_the_same_day(self):
-        self.assertFalse(should_refresh_fixture_cache(
-            self.today, self.today, 12, [{"fixture": 1}], "success",
-            "2026-12-27T10:00:00Z", None, self.now
-        ))
 
 
