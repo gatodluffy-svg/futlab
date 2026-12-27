@@ -270,7 +270,7 @@ g.FutLabRefreshTop3=function(){
    .replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
   return aliases[raw]||raw;
  };
- window.FutLabPitchDataPromise=fetch("pitchapi-data.json",{cache:"no-store"})
+ window.FutLabPitchDataPromise=fetch("pitchapi-app.json",{cache:"no-store"})
   .then(r=>r.ok?r.json():null).then(data=>{
    if(!data||!data.teams)return null;
    const byName={};

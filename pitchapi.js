@@ -371,7 +371,7 @@ const norm=s=>{
     });
   }
   Promise.all([
-    (window.FutLabPitchDataPromise||fetch("pitchapi-data.json",{cache:"no-store"}).then(r=>r.ok?r.json():null)),
+    (window.FutLabPitchDataPromise||fetch("pitchapi-app.json",{cache:"no-store"}).then(r=>r.ok?r.json():null)),
     fetch("pitchapi-backtest.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null),
     fetch("pitchapi-baseline.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)
   ]).then(([data,backtest,pitchBaseline])=>{
