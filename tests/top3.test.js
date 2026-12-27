@@ -17,4 +17,8 @@ for (const pick of picks) {
 }
 assert.ok(picks.every((x, i) => i === 0 || picks[i - 1].prob >= x.prob), "TOP3 ordenado por probabilidade decrescente");
 assert.ok(picks.some(x => x.label.includes("Casa Teste")), "rótulos usam equipa correta");
-const fractional = window.FutLabTop3(match, { ...input, probs: [0.55, 0.25, 0.20] }, false);\nconst homeWin = fractional.find(x => x.label === "Vitória de Casa Teste");\nassert.equal(homeWin.prob, 55, "normaliza probabilidades expressas como frações");\nassert.deepEqual(window.FutLabTop3(match, { ...input, probs: [0, 0, 0] }, false), [], "rejeita distribuição sem probabilidade");\nconsole.log("TOP3 MODEL TESTS: PASS");
+const fractional = window.FutLabTop3(match, { ...input, probs: [0.55, 0.25, 0.20] }, false);
+const homeWin = fractional.find(x => x.label === "Vitória de Casa Teste");
+assert.equal(homeWin.prob, 55, "normaliza probabilidades expressas como frações");
+assert.deepEqual(window.FutLabTop3(match, { ...input, probs: [0, 0, 0] }, false), [], "rejeita distribuição sem probabilidade");
+console.log("TOP3 MODEL TESTS: PASS");
