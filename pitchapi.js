@@ -35,6 +35,7 @@ const norm=s=>{
     return starters.length+" titulares, "+withData.length+" com dados individuais recentes; suplentes com histórico "+benchWithData+"/"+subs.length+". Principais contribuintes: "+impact+".";
   };
   function render(){
+    const backtest=window.FutLabBacktest||null;
     document.querySelectorAll(".card.match.show-bets").forEach(card=>{
       if(card.querySelector(".pitch-xg-panel")) return;
       const lines=[...card.querySelectorAll(".team-line")];
