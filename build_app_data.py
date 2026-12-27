@@ -15,8 +15,8 @@ def build_app_data(data, lineups_data=None):
             continue
         context = dict(match.get("context") or {})
         # Keep the application snapshot limited to the active, supported sources.
-        context.pop("apiFootball", None)
-        context.pop("weather", None)
+        for obsolete in ("apiFootball", "weather", "summary", "h2h", "refereeProfile"):
+            context.pop(obsolete, None)
         context.pop("summary", None)
         context.pop("h2h", None)
         context.pop("refereeProfile", None)
