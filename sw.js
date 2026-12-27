@@ -1,15 +1,10 @@
-const CACHE = 'futlab-analysis-20261227-v23';
+const CACHE = 'futlab-analysis-20261227-v24';
 const SHELL = [
   './',
   './manifest.webmanifest',
   './bets.js',
-  './pitchapi.js',
   './freshness.js',
-  './onzes.js',
   './data.json',
-  './lineups.json',
-  './validation.json',
-  './pitchapi-app.json',
   './pitchapi-backtest.json',
   './pitchapi-baseline.json',
   './icon-180.png',
