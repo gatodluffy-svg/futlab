@@ -28,3 +28,5 @@ jobs:
         run: |
           node --check bets.js
           node --check pitchapi.js
+          node --check sw.js
+          python3 scripts/validate_frontend.py
