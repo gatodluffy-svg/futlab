@@ -1,0 +1,23 @@
+name: Validar FutLab e centro de jogo
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obter repositório
+        uses: actions/checkout@v4
+      - name: Validar sintaxe Python
+        run: |
+          python3 -m py_compile scripts/sync_live_scores.py scripts/live_utils.py scripts/api_quota.py scripts/validate_frontend.py
+      - name: Executar testes
+        run: python3 -m unittest discover -s tests -p "test_*.py"
+      - name: Validar JavaScript e interface
+        run: python3 scripts/validate_frontend.py
+      - name: Validar dados publicados
+        run: python3 scripts/validate_data.py --strict
