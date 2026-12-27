@@ -1,0 +1,1 @@
+{"source":"PitchAPI","method":"walk-forward chronological xG Poisson baseline","predictions":0,"brier1x2":null,"logLoss1x2":null,"brierOver25":null,"logLossOver25":null,"minimumForInterpretation":100,"status":"insufficient_sample","note":"Ainda sem amostra suficiente. Este diagnóstico não calibra o TOP 3 completo."}
