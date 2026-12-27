@@ -2,7 +2,7 @@ name: FutLab live scores
 on:
   workflow_dispatch:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "7,37 * * * *"
   push:
     paths:
       - '.github/workflows/live-scores.yml'
