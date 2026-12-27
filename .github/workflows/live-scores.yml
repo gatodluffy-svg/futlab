@@ -4,12 +4,6 @@ on:
   schedule:
     # Twice-hourly polling stays within the 82-request daily safety budget.
     - cron: "7,37 * * * *"
-  push:
-    paths:
-      - '.github/workflows/live-scores.yml'
-      - 'scripts/sync_live_scores.py'
-      - 'scripts/live_utils.py'
-      - 'scripts/api_quota.py'
 permissions:
   contents: write
 concurrency:
