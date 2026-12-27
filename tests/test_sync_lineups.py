@@ -72,13 +72,13 @@ class LineupRefreshRateLimitTests(unittest.TestCase):
         confirmed = self.entry(timedelta(days=1), confirmed=True)
         self.assertFalse(should_refresh_lineup(confirmed, start, self.now))
 
-    def test_old_prediction_outside_hot_window_is_rate_limited(self):
+    def test_old_prediction_outside_hot_window_refreshes_only_after_stale_limit(self):
         start = self.now + timedelta(hours=10)
         self.assertFalse(
-            should_refresh_lineup(self.entry(timedelta(hours=3, minutes=10)), start, self.now)
+            should_refresh_lineup(self.entry(timedelta(hours=2, minutes=59)), start, self.now)
         )
         self.assertTrue(
-            should_refresh_lineup(self.entry(timedelta(hours=3, minutes=31)), start, self.now)
+            should_refresh_lineup(self.entry(timedelta(hours=3, minutes=1)), start, self.now)
         )
 
 
