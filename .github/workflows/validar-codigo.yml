@@ -25,23 +25,8 @@ on:
       - '.github/workflows/atualizar-jogos-reais.yml'
       - '.github/workflows/backtest-validation.yml'
       - '.github/workflows/onzes.yml'
+  # Validar todos os PRs: evitar que alterações fora do filtro de push escapem aos testes.
   pull_request:
-    paths:
-      - 'tests/*.js'
-      - 'tests/*.py'
-      - 'merge_live.py'
-      - 'pitchapi-baseline.json'
-      - 'pitchapi-app.json'
-      - 'build_app_data.py'
-      - 'scripts/pitchapi_utils.py'
-      - 'bets.js'
-      - 'pitchapi.js'
-      - 'index.html'
-      - 'sw.js'
-      - 'freshness.js'
-      - 'scripts/*.py'
-      - '.github/workflows/validar-codigo.yml'
-      - '.github/workflows/live-scores.yml'
 jobs:
   validar:
     runs-on: ubuntu-latest
