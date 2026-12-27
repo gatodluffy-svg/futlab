@@ -11,7 +11,7 @@
       if(lines.length<2) return;
       const names=lines.map(el=>el.querySelector("span")?.textContent?.trim()||"");
       const a=byName[norm(names[0])], b=byName[norm(names[1])];
-      if(!a&&!b) return;
+      // Mostrar sempre o painel e a checklist, mesmo quando não há dados para uma das equipas.
       const panel=document.createElement("section");
       panel.className="pitch-xg-panel";
       const title=document.createElement("strong");
