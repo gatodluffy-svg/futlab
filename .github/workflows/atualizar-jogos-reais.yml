@@ -6,6 +6,7 @@ on:
       - 'scripts/sync_pitchapi.py'
       - 'scripts/sync_external_apis.py'
       - 'scripts/api_quota.py'
+      - 'merge_live.py'
       - 'scripts/backtest_pitchapi.py'
   workflow_dispatch:
   schedule:
@@ -139,22 +140,37 @@ jobs:
         run: |
           python3 scripts/backtest_pitchapi.py
           python3 scripts/backtest_historical.py
-      - name: Guardar data.json sem perder alterações recentes na main
+      - name: Guardar dados mantendo atualizações live concorrentes
         run: |
           cp data.json /tmp/futlab-data.json
           cp pitchapi-data.json /tmp/futlab-pitchapi-data.json
           cp pitchapi-leagues.json /tmp/futlab-pitchapi-leagues.json
           cp pitchapi-backtest.json /tmp/futlab-pitchapi-backtest.json
           cp pitchapi-baseline.json /tmp/futlab-pitchapi-baseline.json
-          git fetch origin main
-          git reset --hard origin/main
-          cp /tmp/futlab-data.json data.json
-          cp /tmp/futlab-pitchapi-data.json pitchapi-data.json
-          cp /tmp/futlab-pitchapi-leagues.json pitchapi-leagues.json
-          cp /tmp/futlab-pitchapi-backtest.json pitchapi-backtest.json
-          cp /tmp/futlab-pitchapi-baseline.json pitchapi-baseline.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data.json pitchapi-leagues.json pitchapi-data.json pitchapi-backtest.json pitchapi-baseline.json
-          git commit -m "Atualizar jogos reais e estatísticas avançadas PitchAPI" || exit 0
-          git push
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            cp data.json /tmp/futlab-main-data.json
+            cp /tmp/futlab-data.json data.json
+            python3 merge_live.py data.json /tmp/futlab-main-data.json
+            cp /tmp/futlab-pitchapi-data.json pitchapi-data.json
+            cp /tmp/futlab-pitchapi-leagues.json pitchapi-leagues.json
+            cp /tmp/futlab-pitchapi-backtest.json pitchapi-backtest.json
+            cp /tmp/futlab-pitchapi-baseline.json pitchapi-baseline.json
+            git add data.json pitchapi-leagues.json pitchapi-data.json pitchapi-backtest.json pitchapi-baseline.json
+            if git diff --cached --quiet; then
+              echo "Os dados não mudaram; nada para publicar."
+              exit 0
+            fi
+            git commit -m "Atualizar jogos reais e estatísticas avançadas PitchAPI"
+            if git push; then
+              echo "Dados atualizados publicados no attempt $attempt."
+              exit 0
+            fi
+            echo "Conflito com outra atualização da main; nova tentativa ($attempt/3)."
+            sleep 3
+          done
+          echo "Não foi possível publicar os dados após 3 tentativas."
+          exit 1

@@ -1,20 +1,55 @@
 #!/usr/bin/env python3
 """Copia os dados ao vivo de ORIGEM para DESTINO sem mexer no resto.
 
-Uso: merge_live.py DESTINO ORIGEM
+Uso: python3 merge_live.py DESTINO ORIGEM
 """
-import json, sys
+import json
+import os
+import sys
+import tempfile
 from pathlib import Path
 
-target_path, source_path = Path(sys.argv[1]), Path(sys.argv[2])
-target = json.loads(target_path.read_text(encoding="utf-8"))
-source = json.loads(source_path.read_text(encoding="utf-8"))
-live = {m["id"]: m["live"] for m in source.get("matches", []) if m.get("live")}
-for match in target.get("matches", []):
-    new, old = live.get(match.get("id")), match.get("live")
-    if new and (not old or str(new.get("updatedAt", "")) >= str(old.get("updatedAt", ""))):
-        match["live"] = new
-for key in ("liveUpdatedAt", "liveSource", "apiSportsLiveCache"):
-    if key in source:
-        target[key] = source[key]
-target_path.write_text(json.dumps(target, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+def merge_live_data(target, source):
+    """Preserve the newest live fields while leaving official match results intact."""
+    live = {
+        str(match.get("id")): match["live"]
+        for match in source.get("matches", [])
+        if isinstance(match, dict) and match.get("id") is not None and isinstance(match.get("live"), dict)
+    }
+    updated = 0
+    for match in target.get("matches", []):
+        if not isinstance(match, dict):
+            continue
+        new = live.get(str(match.get("id")))
+        old = match.get("live")
+        if new and (not old or str(new.get("updatedAt", "")) >= str(old.get("updatedAt", ""))):
+            match["live"] = new
+            updated += 1
+    for key in ("liveUpdatedAt", "liveSource", "apiSportsLiveCache"):
+        if key in source:
+            target[key] = source[key]
+    return updated
+
+
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    if len(args) != 2:
+        raise SystemExit("Uso: python3 merge_live.py DESTINO ORIGEM")
+    target_path, source_path = Path(args[0]), Path(args[1])
+    target = json.loads(target_path.read_text(encoding="utf-8"))
+    source = json.loads(source_path.read_text(encoding="utf-8"))
+    updated = merge_live_data(target, source)
+    fd, temp_path = tempfile.mkstemp(prefix=target_path.stem + "-", suffix=".json", dir=str(target_path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(target, handle, ensure_ascii=False, separators=(",", ":"))
+        os.replace(temp_path, target_path)
+    finally:
+        if os.path.exists(temp_path):
+            os.unlink(temp_path)
+    print(f"Estados live preservados: {updated}")
+
+
+if __name__ == "__main__":
+    main()

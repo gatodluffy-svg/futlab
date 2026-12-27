@@ -1,5 +1,10 @@
 import unittest
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.live_utils import mark_missing_live_matches
+from merge_live import merge_live_data
 
 
 class LiveStateTests(unittest.TestCase):
@@ -35,6 +40,38 @@ class ApiQuotaTests(unittest.TestCase):
         self.assertEqual(EXTERNAL_DAILY_REQUESTS, 39)
         self.assertEqual(MAX_DAILY_REQUESTS, 95)
         self.assertLessEqual(MAX_DAILY_REQUESTS, PROVIDER_DAILY_LIMIT)
+
+
+
+class LiveMergeTests(unittest.TestCase):
+    def test_preserves_live_score_and_official_result_in_new_calendar(self):
+        target = {"matches": [{"id": "42", "hg": 2, "ag": 1}]}
+        source = {
+            "liveUpdatedAt": "2026-12-27T18:00:00+00:00",
+            "liveSource": "API-Sports",
+            "matches": [{"id": "42", "live": {
+                "fixtureId": 4242, "status": "STALE", "homeScore": 3, "awayScore": 1,
+                "updatedAt": "2026-12-27T17:55:00+00:00"
+            }}]
+        }
+        merged = merge_live_data(target, source)
+        self.assertEqual(merged, 1)
+        self.assertEqual(target["matches"][0]["hg"], 2)
+        self.assertEqual(target["matches"][0]["ag"], 1)
+        self.assertEqual(target["matches"][0]["live"]["homeScore"], 3)
+        self.assertEqual(target["liveUpdatedAt"], source["liveUpdatedAt"])
+
+    def test_does_not_replace_a_newer_live_snapshot_with_an_older_one(self):
+        target = {"matches": [{"id": "42", "live": {
+            "status": "2H", "homeScore": 4, "awayScore": 2,
+            "updatedAt": "2026-12-27T18:00:00+00:00"
+        }}]}
+        source = {"matches": [{"id": "42", "live": {
+            "status": "1H", "homeScore": 1, "awayScore": 0,
+            "updatedAt": "2026-12-27T17:00:00+00:00"
+        }}]}
+        self.assertEqual(merge_live_data(target, source), 0)
+        self.assertEqual(target["matches"][0]["live"]["homeScore"], 4)
 
 
 if __name__ == "__main__":

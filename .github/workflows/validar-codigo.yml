@@ -4,6 +4,7 @@ on:
     paths:
       - 'tests/*.js'
       - 'tests/*.py'
+      - 'merge_live.py'
       - 'bets.js'
       - 'pitchapi.js'
       - 'index.html'
@@ -22,6 +23,7 @@ on:
     paths:
       - 'tests/*.js'
       - 'tests/*.py'
+      - 'merge_live.py'
       - 'pitchapi-baseline.json'
       - 'bets.js'
       - 'pitchapi.js'
@@ -38,7 +40,7 @@ jobs:
       - name: Obter código
         uses: actions/checkout@v4
       - name: Validar Python
-        run: python3 -m py_compile scripts/*.py
+        run: python3 -m py_compile merge_live.py scripts/*.py
       - name: Testes unitários Python
         run: python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Validar JavaScript
