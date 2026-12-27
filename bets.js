@@ -143,8 +143,35 @@ function evidence(t){
  if(finite(t.goalsFor)&&finite(t.goalsAgainst))bits.push(t.goalsFor.toFixed(1)+" golos marcados e "+t.goalsAgainst.toFixed(1)+" sofridos/jogo");
  return bits.join(", ");
 }
+function liveTop2(match){
+ const live=match&&match.live, minute=Number(live?.elapsed), status=String(live?.status||"").toUpperCase();
+ if(!live||!Number.isFinite(minute)||minute<1||minute>120||!["1H","HT","2H","ET","BT","LIVE","P","SUSP"].includes(status))return null;
+ const stats=Array.isArray(live.stats)?live.stats:[], find=team=>stats.find(x=>norm(x.team)===norm(team))||{};
+ const h=find(match.home),a=find(match.away),hc=finite(h.corners)?h.corners:null,ac=finite(a.corners)?a.corners:null,hs=finite(h.shotsTotal)?h.shotsTotal:null,as=finite(a.shotsTotal)?a.shotsTotal:null;
+ const totalCorners=hc!==null&&ac!==null?hc+ac:null,totalShots=hs!==null&&as!==null?hs+as:null,candidates=[];
+ const cdf=(lambda,k)=>{if(k<0)return 0;let term=Math.exp(-lambda),sum=term;for(let i=1;i<=k;i++){term*=lambda/i;sum+=term;}return sum;};
+ if(totalCorners!==null&&minute>0){
+  const pace=totalCorners/minute*90,projected=clamp(pace*.35+9.5*.65,2,22),mean=totalCorners+projected*Math.max(0,90-minute)/90;
+  for(const line of [4.5,5.5,6.5,7.5,8.5,9.5]){
+   const k=Math.floor(line),over=clamp(1-cdf(Math.max(0,mean-totalCorners),k-totalCorners),0,1)*100;
+   candidates.push({market:"Cantos live O"+line,label:"Mais de "+line+" cantos",prob:over,reason:"LIVE aos "+minute+"′: "+totalCorners+" cantos atuais. Projeção prudente ~"+mean.toFixed(1)+" cantos finais; probabilidade aproximada, não garantia."});
+   candidates.push({market:"Cantos live U"+line,label:"Menos de "+line+" cantos",prob:100-over,reason:"LIVE aos "+minute+"′: "+totalCorners+" cantos atuais. Projeção prudente ~"+mean.toFixed(1)+" cantos finais; probabilidade aproximada, não garantia."});
+  }
+ }
+ if(totalShots!==null&&minute>0){
+  const pace=totalShots/minute*90,projected=clamp(pace*.35+24*.65,2,45),mean=totalShots+projected*Math.max(0,90-minute)/90;
+  for(const line of [17.5,19.5,21.5,23.5,25.5]){
+   const k=Math.floor(line),over=clamp(1-cdf(Math.max(0,mean-totalShots),k-totalShots),0,1)*100;
+   candidates.push({market:"Remates live O"+line,label:"Mais de "+line+" remates",prob:over,reason:"LIVE aos "+minute+"′: "+totalShots+" remates atuais. Projeção total regularizada por média de referência; não é certeza."});
+  }
+ }
+ const picks=candidates.filter(x=>x.prob>=50).sort((x,y)=>y.prob-x.prob),out=[];
+ for(const x of picks){if(out.some(y=>y.market.startsWith(x.market.split(" ")[0])&&Math.abs(y.prob-x.prob)<4))continue;out.push(x);if(out.length===2)break;}
+ return out.map((x,i)=>({...x,rank:i+1,prob:Math.round(x.prob*10)/10,reason:"LIVE · "+x.reason}));
+}
 function top3(match,p,remember=true){
  if(!match||!p||!Array.isArray(p.probs)||p.probs.length!==3)return [];
+ if(match.live){const livePicks=liveTop2(match);if(livePicks&&livePicks.length)return livePicks;}
  const raw=p.probs.map(Number);if(raw.some(v=>!Number.isFinite(v)||v<0))return [];const baseSum=raw.reduce((x,y)=>x+y,0);if(!(baseSum>0))return [];const base=raw.map(v=>v/baseSum*100);
  if(remember){g.__FutLabTop3Records=g.__FutLabTop3Records||{};g.__FutLabTop3Records[norm(match.home)+"|"+norm(match.away)]={match,p};}
  const model=statsModel(match,p),probs=model?model.probs:base;
@@ -207,7 +234,6 @@ function top3(match,p,remember=true){
   .slice(0,3).map((x,i)=>({...x,rank:i+1,prob:Math.round(x.prob*10)/10}));
 }
 g.FutLabTop3=top3;
-g.FutLabNorm=norm;
 g.FutLabRefreshTop3=function(){
  const records=g.__FutLabTop3Records||{};
  document.querySelectorAll(".card.match").forEach(card=>{
