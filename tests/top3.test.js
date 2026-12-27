@@ -18,6 +18,6 @@ for (const pick of picks) {
 assert.ok(picks.every((x, i) => i === 0 || picks[i - 1].prob >= x.prob), "TOP3 ordenado por probabilidade decrescente");
 assert.ok(picks.some(x => x.label.includes("Casa Teste")), "rótulos usam equipa correta");
 const fractional = window.FutLabTop3(match, { ...input, probs: [0.55, 0.25, 0.20], lh: 0.1, la: 0.1, over25: 0.01, btts: 0.01 }, false);
-assert.equal(fractional[0].prob, 55, "normaliza probabilidades expressas como frações");
+assert.equal(fractional.find(x => x.market === "Resultado").prob, 55, "normaliza probabilidades expressas como frações");
 assert.deepEqual(window.FutLabTop3(match, { ...input, probs: [0, 0, 0] }, false), [], "rejeita distribuição sem probabilidade");
 console.log("TOP3 MODEL TESTS: PASS");
