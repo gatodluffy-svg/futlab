@@ -1,6 +1,6 @@
 import json, os, time, datetime, urllib.request, urllib.parse, urllib.error, unicodedata, re, tempfile
 from pathlib import Path
-from api_quota import EXTERNAL_ODDS_PREDICTION_LIMIT, EXTERNAL_DAILY_REQUESTS
+from api_quota import EXTERNAL_ODDS_PREDICTION_LIMIT, EXTERNAL_DAILY_REQUESTS, should_refresh_fixture_cache
 
 DATA_PATH = Path("pitchapi-data.json")
 API_FOOTBALL_KEY = os.environ.get("APIFOOTBALL_KEY", "").strip()
@@ -228,8 +228,15 @@ if blocked_until and NOW < blocked_until:
 # 1) Fixtures API-Football: uma resposta vazia válida é diferente de falha.
 fixture_cache_date = api_cache.get("fixturesFetchedDate")
 fixture_retry_after = parse_dt(api_cache.get("fixturesRetryAfter"))
-refresh_fixtures = fixture_cache_date != TODAY.isoformat() and (
-    not fixture_retry_after or NOW >= fixture_retry_after
+refresh_fixtures = should_refresh_fixture_cache(
+    fixture_cache_date,
+    TODAY.isoformat(),
+    len(upcoming),
+    api_cache.get("fixtures"),
+    api_cache.get("fixturesStatus"),
+    api_cache.get("fixturesAttemptedAt"),
+    api_cache.get("fixturesRetryAfter"),
+    NOW,
 )
 if refresh_fixtures:
     ext_fixtures_new = []
