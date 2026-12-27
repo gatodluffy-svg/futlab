@@ -10,7 +10,7 @@
       if(card.querySelector(".pitch-xg-panel")) return;
       const lines=[...card.querySelectorAll(".team-line")];
       if(lines.length<2) return;
-      const names=lines.map(el=>el.querySelector("span")?.textContent?.trim()||"");
+      const names=lines.map(el=>{const spans=[...el.querySelectorAll("span")];const name=spans.find(s=>!s.classList.contains("badge"))||spans[spans.length-1];return name?.textContent?.trim()||"";});
       const a=byName[norm(names[0])], b=byName[norm(names[1])];
       const fixture=Object.values(pitchMatches).find(m=>{
         const status=String(m.status||'').toLowerCase();
