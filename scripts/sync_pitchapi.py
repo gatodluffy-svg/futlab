@@ -748,14 +748,17 @@ for rec in records.values():
     if str(rec.get("status","")).lower() not in ("finished","ft","full_time"):
         continue
     details = rec.get("details") or {}
-    network_data = details.get("passNetwork") or {}
+    network_full = details.get("passNetworkFull") or {}
+    network_data = network_full if network_full.get("networks") else (details.get("passNetwork") or {})
     for network in network_data.get("networks",[]) if isinstance(network_data,dict) else []:
         team = network.get("team") or {}
         tid = team.get("id")
         if not tid:
             continue
-        bucket = network_by_team.setdefault(tid,{"matches":0,"centralization":[],"hubVotes":{},"hubStrength":[]})
+        bucket = network_by_team.setdefault(tid,{"matches":0,"fullMatches":0,"centralization":[],"hubVotes":{},"hubStrength":[]})
         bucket["matches"] += 1
+        if network_full.get("networks"):
+            bucket["fullMatches"] += 1
         central = network.get("centralization")
         if isinstance(central,(int,float)):
             bucket["centralization"].append(float(central))
@@ -796,6 +799,7 @@ for tid, bucket in network_by_team.items():
         continue
     hubs = bucket["hubVotes"]
     teams[tid]["passNetworkMatches"] = bucket["matches"]
+    teams[tid]["passNetworkFullMatches"] = bucket["fullMatches"]
     teams[tid]["passNetworkCentralization"] = round(sum(bucket["centralization"])/len(bucket["centralization"]),3) if bucket["centralization"] else None
     teams[tid]["passNetworkHub"] = max(hubs,key=hubs.get) if hubs else None
     teams[tid]["passNetworkHubMatches"] = hubs.get(teams[tid]["passNetworkHub"],0) if hubs else 0
