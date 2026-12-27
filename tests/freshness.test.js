@@ -101,4 +101,46 @@ function pitch(overrides = {}) {
   assert.equal(result.counts.pitchQuotaPaused, false);
 }
 
+{
+  const result = summarize(
+    fixture(),
+    lineups({
+      lastCheckedAt: recent(12),
+      matches: {
+        oldPrediction: {
+          checkedAt: recent(240),
+          home: { confirmed: false },
+          away: { confirmed: false }
+        }
+      }
+    }),
+    pitch(),
+    now
+  );
+  assert.equal(result.stale.lineups, true,
+    "a fresh file heartbeat must not hide an old predicted lineup");
+  assert.equal(result.counts.staleLineupEntries, 1);
+  assert.match(result.labels.lineups, /1 previsões antigas/);
+}
+{
+  const result = summarize(
+    fixture(),
+    lineups({
+      lastCheckedAt: recent(12),
+      matches: {
+        official: {
+          checkedAt: recent(240),
+          home: { confirmed: true },
+          away: { confirmed: true }
+        }
+      }
+    }),
+    pitch(),
+    now
+  );
+  assert.equal(result.stale.lineups, false,
+    "an old timestamp does not make fully confirmed lineups stale");
+  assert.equal(result.counts.staleLineupEntries, 0);
+}
+
 console.log("Freshness/status regression tests: PASS");
