@@ -131,7 +131,7 @@ const norm=s=>{
           ];
           const available=checks.filter(Boolean).length;
           const coverage=available/checks.length*100;
-          const robustness=
+          const robustnessRaw=
             35*Math.min((t.xgMatches||0)/8,1)+
             15*Math.min((t.matches||0)/5,1)+
             10*((t.home?.xgMatches||0)>=2||(t.away?.xgMatches||0)>=2?1:0)+
@@ -146,6 +146,7 @@ const norm=s=>{
             5*(has(t.ppda)&&has(t.directSpeed)?1:0)+
             5*(has(t.conversionRate)||has(t.savePct)?1:0)+
             5*(has(t.xgSetPlay)||has(t.xgAgainstSetPlay)?1:0);
+          const robustness=robustnessRaw/130*100;
           return {coverage,robustness,available,total:checks.length,xg:t.xgMatches||0};
         };
         const hc=teamCoverage(a),ac=teamCoverage(b);
