@@ -86,11 +86,13 @@ const norm=s=>{
       const lineups=fixture?.details?.lineups;
       const hCount=Array.isArray(lineups?.home?.starters)?lineups.home.starters.length:0;
       const aCount=Array.isArray(lineups?.away?.starters)?lineups.away.starters.length:0;
+      const hSubs=Array.isArray(lineups?.home?.substitutes)?lineups.home.substitutes.length:0;
+      const aSubs=Array.isArray(lineups?.away?.substitutes)?lineups.away.substitutes.length:0;
       if(hCount>0||aCount>0){
         const complete=hCount===11&&aCount===11;
         const confirmed=complete&&!!lineups.home.confirmed&&!!lineups.away.confirmed;
         const status=confirmed?"confirmados":complete?"previstos, ainda não oficiais":"parciais/incompletos";
-        lineupNote.textContent="Alinhamentos "+status+": "+hCount+" titulares de "+names[0]+" e "+aCount+" de "+names[1]+".";
+        lineupNote.textContent="Alinhamentos "+status+": "+hCount+" titulares de "+names[0]+" e "+aCount+" de "+names[1]+". Suplentes listados: "+hSubs+" e "+aSubs+" respetivamente; a qualidade/profundidade do banco não é presumida.";
       }else{
         lineupNote.textContent="Alinhamentos: ainda não publicados/disponíveis para este jogo.";
       }
@@ -218,13 +220,16 @@ const norm=s=>{
       const referee=objectName(meta.referee);
       const stadium=objectName(meta.stadium)||objectName(meta.venue);
       const city=meta.stadium?.city||meta.venue?.city||meta.city||"";
+      const surface=meta.stadium?.surface||meta.stadium?.pitch_type||meta.venue?.surface||"";
+      const dimensions=meta.stadium?.dimensions||meta.venue?.dimensions||"";
+      const capacity=meta.stadium?.capacity||meta.venue?.capacity||"";
       const refereeRow=document.createElement("small");
-      refereeRow.textContent="Árbitro: "+(referee||"não indicado pela API")+". Estádio: "+(stadium||"não indicado pela API")+(city?" · "+city:"")+".";
+      refereeRow.textContent="Árbitro: "+(referee||"não indicado pela API")+". Estádio: "+(stadium||"não indicado pela API")+(city?" · "+city:"")+(surface?" · piso: "+surface:"")+(dimensions?" · dimensões: "+dimensions:"")+(capacity?" · capacidade: "+capacity:"")+".";
       contextBody.appendChild(refereeRow);
       const profile=context.refereeProfile;
       const profileRow=document.createElement("small");
       profileRow.textContent=profile
-        ?"Perfil do árbitro (amostra de "+profile.matches+" jogos): "+profile.avgYellowCards+" amarelos/jogo · "+profile.avgRedCards+" vermelhos/jogo · "+profile.penaltiesPerMatch+" penáltis/jogo."
+        ?"Perfil do árbitro ("+(profile.matches<5?"amostra pequena de ":"amostra de ")+profile.matches+" jogos): "+profile.avgYellowCards+" amarelos/jogo · "+profile.avgRedCards+" vermelhos/jogo · "+profile.penaltiesPerMatch+" penáltis/jogo."
         :"Perfil disciplinar do árbitro: sem amostra histórica suficiente/disponível.";
       contextBody.appendChild(profileRow);
       const h2h=context.h2h||{};
@@ -233,7 +238,12 @@ const norm=s=>{
       else for(const key of ["matches","history","meetings","results","head_to_head","h2h"]){
         if(Array.isArray(h2h[key])){h2hRows=h2h[key];break;}
       }
-      const played=h2hRows.filter(x=>x&&x.finished!==false&&x.score_home!==null&&x.score_home!==undefined&&x.score_away!==null&&x.score_away!==undefined).slice(0,5);
+      const cutoff=Date.now()-3*365.25*24*60*60*1000;
+      const played=h2hRows.filter(x=>{
+        if(!x||x.finished===false||x.score_home===null||x.score_home===undefined||x.score_away===null||x.score_away===undefined)return false;
+        const stamp=Date.parse(x.date||x.time_utc||"");
+        return Number.isFinite(stamp)&&stamp>=cutoff;
+      }).slice(0,5);
       if(played.length){
         const hrow=document.createElement("small");
         hrow.textContent="Confrontos diretos recentes: "+played.map(x=>{
