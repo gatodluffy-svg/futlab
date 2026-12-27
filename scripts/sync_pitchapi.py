@@ -269,6 +269,7 @@ for dt, m in finished:
         ("momentum", "momentum"),
         ("heatmaps", "heatmaps"),
         ("passNetwork", "advanced/network"),
+        ("passNetworkFull", "advanced/network/full"),
     ]
     player_details_failed = False
     for key, suffix in endpoints:
