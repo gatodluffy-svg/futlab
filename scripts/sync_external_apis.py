@@ -10,7 +10,7 @@ OPEN_METEO_FORECAST = "https://api.open-meteo.com/v1/forecast"
 NOW = datetime.datetime.now(datetime.timezone.utc)
 TODAY = NOW.date()
 LOOKAHEAD_DAYS = 7
-MAX_ODDS_AND_PREDICTIONS = 12
+MAX_ODDS_AND_PREDICTIONS = 9
 API_FOOTBALL_DELAY = 6.2  # Free tier: 10 requests/minute.
 LEAGUES = {
     "Premier League": (39, "GB"),
@@ -298,7 +298,7 @@ if refresh_injuries and mapped:
 
 # 3) Odds and an independent external prediction benchmark. Both are cached for
 # 24h. Conservative maximum: 18 league/fixture/team calls + up to 3 injury batches +
-# 12 odds + 12 predictions = 45 API-Sports calls/day for this enrichment job.
+# 9 odds + 9 predictions = 39 API-Sports calls/day for this enrichment job.
 for dt, mid, match in upcoming:
     ext = mapped.get(mid)
     if not ext:
@@ -419,5 +419,5 @@ print(json.dumps({
     "coverageLeagues":len(api_cache.get("coverage") or {}),
     "weatherPlaces":len(weather_cache.get("places") or {}),
     "oddsAndPredictionsLimit":MAX_ODDS_AND_PREDICTIONS,
-    "estimatedApiFootballDailyRequestCeiling":45
+    "estimatedApiFootballDailyRequestCeiling":39
 }, ensure_ascii=False))
