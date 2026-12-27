@@ -128,6 +128,41 @@ for m in fixtures.values():
 finished.sort(reverse=True, key=lambda x:x[0])
 upcoming.sort(key=lambda x:x[0])
 
+# Contexto pré-jogo: resumo oficial (árbitro/estádio) e H2H. Atualiza no máximo
+# 40 jogos por execução e reutiliza dados recentes para proteger a quota da API.
+context_updates = 0
+for dt, m in upcoming:
+    if context_updates >= MAX_CONTEXT:
+        break
+    mid = m["id"]
+    old = records.get(mid, {})
+    context = old.get("context") or {}
+    fetched = context.get("fetchedAt")
+    refresh = True
+    if fetched:
+        try:
+            refresh = (TODAY - datetime.datetime.fromisoformat(fetched.replace("Z","+00:00"))).total_seconds() > 43200
+        except Exception:
+            refresh = True
+    if not refresh and context.get("summary") is not None:
+        continue
+    try:
+        summary = api(f"/matches/{mid}", optional=True)
+        h2h = api(f"/matches/{mid}/h2h", optional=True)
+        context = {"summary": summary, "h2h": h2h, "fetchedAt": TODAY.isoformat()}
+        records[mid] = {
+            "id": mid, "league": m.get("_futlab_league"),
+            "season": m.get("_futlab_season"), "time_utc": m.get("time_utc"),
+            "home_team": m.get("home_team"), "away_team": m.get("away_team"),
+            "status": m.get("status"), "score_home": None, "score_away": None,
+            "details": old.get("details", {}), "context": context,
+            "lastFetched": old.get("lastFetched"),
+            "lineupFetched": old.get("lineupFetched")
+        }
+        context_updates += 1
+    except Exception as exc:
+        print(f"Falha contexto pré-jogo {mid}: {exc}")
+
 # Elo por competição: ajusta a força dos adversários sem comparar ligas diferentes.
 elo = {}
 elo_before = {}
@@ -195,6 +230,7 @@ for dt, m in finished:
         "home_team": m.get("home_team"), "away_team": m.get("away_team"),
         "status": m.get("status"), "score_home": m.get("score_home"),
         "score_away": m.get("score_away"), "details": details,
+        "context": old.get("context", {}),
         "lastFetched": TODAY.isoformat()
     }
     updated += 1
@@ -221,6 +257,7 @@ for dt, m in upcoming:
             "home_team": m.get("home_team"), "away_team": m.get("away_team"),
             "status": m.get("status"), "score_home": None, "score_away": None,
             "details": {**old.get("details", {}), "lineups": lineup},
+            "context": old.get("context", {}),
             "lastFetched": old.get("lastFetched"), "lineupFetched": TODAY.isoformat()
         }
         lineup_updates += 1
@@ -433,12 +470,69 @@ for tid, obj in team_games.items():
         "sample": games
     }
 
+# Classificação atual por competição, calculada apenas com resultados da época corrente.
+current_seasons = {
+    LEAGUES[lid]: ((catalog_by_id[lid].get("seasons") or [])[-1])
+    for lid in LEAGUES
+}
+standings = {}
+for fixture in fixtures.values():
+    league = fixture.get("_futlab_league")
+    if fixture.get("_futlab_season") != current_seasons.get(league):
+        continue
+    if str(fixture.get("status", "")).lower() != "finished":
+        continue
+    home, away = fixture.get("home_team") or {}, fixture.get("away_team") or {}
+    if not home.get("id") or not away.get("id"):
+        continue
+    try:
+        hg, ag = int(fixture.get("score_home")), int(fixture.get("score_away"))
+    except (TypeError, ValueError):
+        continue
+    for team in (home, away):
+        key = (league, team["id"])
+        standings.setdefault(key, {"teamId":team["id"],"name":team.get("name"),"league":league,
+            "played":0,"wins":0,"draws":0,"losses":0,"points":0,"goalsFor":0,"goalsAgainst":0})
+    h, a = standings[(league,home["id"])], standings[(league,away["id"])]
+    h["played"] += 1; a["played"] += 1
+    h["goalsFor"] += hg; h["goalsAgainst"] += ag
+    a["goalsFor"] += ag; a["goalsAgainst"] += hg
+    if hg > ag:
+        h["wins"] += 1; h["points"] += 3; a["losses"] += 1
+    elif hg < ag:
+        a["wins"] += 1; a["points"] += 3; h["losses"] += 1
+    else:
+        h["draws"] += 1; a["draws"] += 1; h["points"] += 1; a["points"] += 1
+tables = {}
+for league in LEAGUES.values():
+    rows = [v for (lg,_),v in standings.items() if lg == league]
+    rows.sort(key=lambda x:(-x["points"],-(x["goalsFor"]-x["goalsAgainst"]),-x["goalsFor"],x["name"] or ""))
+    for pos, row in enumerate(rows, 1):
+        row["goalDifference"] = row["goalsFor"] - row["goalsAgainst"]
+        row["position"] = pos
+    tables[league] = rows
+for dt, fixture in upcoming:
+    league = fixture.get("_futlab_league")
+    home_id = (fixture.get("home_team") or {}).get("id")
+    away_id = (fixture.get("away_team") or {}).get("id")
+    rec = records.get(fixture["id"])
+    if rec is not None:
+        ctx = rec.get("context") or {}
+        ctx["standings"] = {
+            "home": standings.get((league,home_id)),
+            "away": standings.get((league,away_id)),
+            "league": league,
+            "season": current_seasons.get(league)
+        }
+        rec["context"] = ctx
+
 out = {
     "source":"PitchAPI", "updatedAt":TODAY.isoformat(),
     "leagueCount":len(LEAGUES), "fixtureCount":len(fixtures),
+    "standings":tables,
     "enrichedMatches":sum(1 for x in records.values() if (x.get("details") or {}).get("shots")),
     "teamCount":len(teams), "teams":teams, "matches":records,
-    "lastRun":{"enriched":updated,"lineups":lineup_updates,"optionalErrors":errors,
+    "lastRun":{"enriched":updated,"lineups":lineup_updates,"context":context_updates,"optionalErrors":errors,
                "finishedCandidates":len(finished),"upcomingCandidates":len(upcoming),"lineupLimit":MAX_LINEUPS,"enrichLimit":MAX_ENRICH}
 }
 atomic_json(CACHE_PATH, out)
