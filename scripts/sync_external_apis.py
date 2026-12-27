@@ -1,5 +1,6 @@
 import json, os, time, datetime, urllib.request, urllib.parse, urllib.error, unicodedata, re, tempfile, hashlib
 from pathlib import Path
+from api_quota import EXTERNAL_ODDS_PREDICTION_LIMIT, EXTERNAL_DAILY_REQUESTS
 
 DATA_PATH = Path("pitchapi-data.json")
 API_FOOTBALL_KEY = os.environ.get("APIFOOTBALL_KEY", "").strip()
@@ -10,7 +11,7 @@ OPEN_METEO_FORECAST = "https://api.open-meteo.com/v1/forecast"
 NOW = datetime.datetime.now(datetime.timezone.utc)
 TODAY = NOW.date()
 LOOKAHEAD_DAYS = 7
-MAX_ODDS_AND_PREDICTIONS = 9
+MAX_ODDS_AND_PREDICTIONS = EXTERNAL_ODDS_PREDICTION_LIMIT
 API_FOOTBALL_DELAY = 6.2  # Free tier: 10 requests/minute.
 LEAGUES = {
     "Premier League": (39, "GB"),
@@ -419,5 +420,5 @@ print(json.dumps({
     "coverageLeagues":len(api_cache.get("coverage") or {}),
     "weatherPlaces":len(weather_cache.get("places") or {}),
     "oddsAndPredictionsLimit":MAX_ODDS_AND_PREDICTIONS,
-    "estimatedApiFootballDailyRequestCeiling":39
+    "estimatedApiFootballDailyRequestCeiling":EXTERNAL_DAILY_REQUESTS
 }, ensure_ascii=False))
