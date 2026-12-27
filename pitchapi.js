@@ -15,25 +15,9 @@ const norm=s=>{
   .replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
  return aliases[raw]||raw;
 };
-  let byName={}, pitchMatches={}, playerProfiles={};
+  let byName={}, pitchMatches={};
   const fmt=v=>(v===null||v===undefined||v==="")?"—":Number.isFinite(Number(v))?Number(v).toFixed(2):"—";
   const daysBetween=(a,b)=>{const x=Date.parse(a),y=Date.parse(b);return Number.isFinite(x)&&Number.isFinite(y)?Math.max(0,(x-y)/86400000):null;};
-  const playerProfile=(p,teamId)=>p?.player_id?playerProfiles[String(p.player_id)+":"+String(teamId||"")]:null;
-  const lineupPlayerSummary=(side,teamId)=>{
-    const starters=Array.isArray(side?.starters)?side.starters:[];
-    const subs=Array.isArray(side?.subs)?side.subs:[];
-    const withData=starters.map(p=>({player:p,profile:playerProfile(p,teamId)})).filter(x=>x.profile);
-    const benchWithData=subs.filter(p=>playerProfile(p,teamId)).length;
-    const ranked=[...withData].sort((x,y)=>{
-      const score=z=>(Number(z.profile.per90?.xgChain)||0)+(Number(z.profile.per90?.xag)||0)*.5;
-      return score(y)-score(x);
-    }).slice(0,3);
-    const impact=ranked.length?ranked.map(x=>{
-      const pr=x.profile;
-      return (x.player.name||pr.name)+" ("+pr.matches+" jogos, "+fmt(pr.averageMinutes)+" min/jogo, xG chain/90 "+fmt(pr.per90?.xgChain)+", xAG/90 "+fmt(pr.per90?.xag)+", 2.ª parte: "+fmt(pr.halvesPerMatch?.secondHalfGoals)+" golos e "+fmt(pr.halvesPerMatch?.secondHalfXg)+" xG/jogo)";
-    }).join("; "):"sem amostra individual suficiente";
-    return starters.length+" titulares, "+withData.length+" com dados individuais recentes; suplentes com histórico "+benchWithData+"/"+subs.length+". Principais contribuintes: "+impact+".";
-  };
   function render(){
     const backtest=window.FutLabBacktest||null;
     document.querySelectorAll(".card.match.show-bets").forEach(card=>{
@@ -77,8 +61,6 @@ const norm=s=>{
           strength.textContent="Elo "+fmt(t.elo)+" · força média dos adversários "+fmt(t.opponentStrength);
           const first=document.createElement("small");
           first.textContent="1.ª parte: xG "+fmt(t.xgFirstHalfFor)+" / xGA "+fmt(t.xgFirstHalfAgainst)+" ("+(t.firstHalfMatches||0)+" jogos) · 2.ª parte: xG "+fmt(t.xgSecondHalfFor)+" / xGA "+fmt(t.xgSecondHalfAgainst)+" ("+(t.secondHalfMatches||0)+" jogos).";
-          const momentum=document.createElement("small");
-          momentum.textContent="Controlo histórico do momentum (pressão acumulada a favor da equipa): "+(t.momentumControlPct===null||t.momentumControlPct===undefined?"—":fmt(t.momentumControlPct)+"%")+" · amostra "+(t.momentumMatches||0)+" jogos. Indicador descritivo, não previsão.";
           const rest=document.createElement("small");
           const restDays=fixture?daysBetween(fixture.time_utc,t.lastPlayed):null;
           rest.textContent=restDays===null?"Descanso: indisponível":"Descanso observado: "+restDays.toFixed(1)+" dias · jogos nos últimos 14 dias: "+(t.gamesLast14Days??"—");
@@ -92,7 +74,7 @@ const norm=s=>{
           setplay.textContent="xG total "+fmt(t.xgFor)+" · npxG (sem penáltis) "+fmt(t.npxgForRecent)+" · xG de bola parada "+fmt(t.xgSetPlay)+" · xG concedido em bolas paradas "+fmt(t.xgAgainstSetPlay)+" · xG de jogo corrido "+fmt(t.xgOpenPlay);
           const style=document.createElement("small");
           const styleName=(t.passesPerSequence>=4.2&&t.directSpeed<2)?"construção mais apoiada":(t.directSpeed>=2.1||t.directAttacks>=4)?"tendência mais vertical/direta":"estilo misto ou sem amostra suficiente";
-          style.textContent="Indicadores táticos: "+styleName+" · passes por sequência "+fmt(t.passesPerSequence)+" · velocidade direta "+fmt(t.directSpeed)+" · duração das sequências "+fmt(t.sequenceTime)+" s · posição média das ações "+fmt(t.avgActionX)+" m · rede de passes: centralização "+fmt(t.passNetworkCentralization)+" ("+(t.passNetworkMatches||0)+" jogos), principal ligação "+(t.passNetworkHub||"—")+" · heatmap: "+fmt(t.heatmapAttackingThirdPct)+"% de ações no último terço ("+(t.heatmapMatches||0)+" jogos).";
+          style.textContent="Indicadores táticos: "+styleName+" · passes por sequência "+fmt(t.passesPerSequence)+" · velocidade direta "+fmt(t.directSpeed)+" · duração das sequências "+fmt(t.sequenceTime)+" s · posição média das ações "+fmt(t.avgActionX)+" m.";
           const impact=document.createElement("small");
           impact.textContent="Criação e pressão: xT "+fmt(t.xtTotal)+" · VAEP "+fmt(t.vaepTotal)+" (ofensivo "+fmt(t.vaepOffensive)+", defensivo "+fmt(t.vaepDefensive)+") · PV "+fmt(t.pvTotal)+" · xAG "+fmt(t.xag)+" · ações que criam remates "+fmt(t.sca)+"/jogo (passe vivo "+fmt(t.scaPassLive)+", bola parada "+fmt(t.scaPassDead)+", remate "+fmt(t.scaShot)+", condução "+fmt(t.scaTakeOn)+") · conduções progressivas "+fmt(t.progressiveCarries)+"/jogo · perdas recuperadas alto no campo "+fmt(t.highTurnovers)+"/jogo · recuperações em 5 s "+fmt(t.counterpressRegains5s)+"/jogo · tempo médio de recuperação "+fmt(t.ballRecoveryTime)+" s.";
           const physical=document.createElement("small");
@@ -103,7 +85,7 @@ const norm=s=>{
           defensive.textContent="Duelos e defesa: "+fmt(t.duelsWon)+" duelos ganhos/jogo · "+fmt(t.groundDuelsWon)+" duelos no solo · "+fmt(t.aerialsWon)+" aéreos ganhos · "+fmt(t.tackles)+" desarmes · "+fmt(t.interceptions)+" interceções · "+fmt(t.clearances)+" alívios · "+fmt(t.blocks)+" bloqueios · "+fmt(t.fouls)+" faltas · "+fmt(t.yellowCards)+" amarelos.";
           const shotRow=document.createElement("small");
           shotRow.textContent="Perfil de remate (amostra de "+(t.shotProfileMatches||0)+" jogos): "+fmt(t.shotsInsideBoxPct)+"% dentro da área · "+fmt(t.setPieceShotPct)+"% de bola parada · "+fmt(t.fastBreakShotPct)+"% em transição rápida · "+fmt(t.headerShotPct)+"% de cabeça · pé direito "+fmt(t.rightFootShotPct)+"% · pé esquerdo "+fmt(t.leftFootShotPct)+"%.";
-          item.append(p,q,r,venue,strength,first,momentum,rest,territory,passing,efficiency,setplay,style,impact,physical,chance,defensive,shotRow);
+          item.append(p,q,r,venue,strength,first,rest,territory,passing,efficiency,setplay,style,impact,physical,chance,defensive,shotRow);
         } else {
           const p=document.createElement("small"); p.textContent="Sem amostra avançada disponível";
           item.appendChild(p);
@@ -127,10 +109,6 @@ const norm=s=>{
         lineupNote.textContent="Alinhamentos: ainda não publicados/disponíveis para este jogo.";
       }
       panel.appendChild(lineupNote);
-      const playerForm=document.createElement("small");
-      playerForm.className="pitch-xg-note";
-      playerForm.textContent="Forma individual recente (janela até 60 dias): "+names[0]+" — "+lineupPlayerSummary(lineups?.home,fixture?.home_team?.id)+" "+names[1]+" — "+lineupPlayerSummary(lineups?.away,fixture?.away_team?.id);
-      panel.appendChild(playerForm);
       // Avaliação transparente: robustez da análise e cobertura dos dados são dimensões diferentes.
       const top3=card.querySelector(".top3bets");
       if(top3 && !top3.querySelector(".pitch-assessment")){
@@ -143,9 +121,7 @@ const norm=s=>{
         };
         const has=(v)=>v!==null&&v!==undefined&&Number.isFinite(Number(v));
         const teamCoverage=(t,lineup,teamId)=>{
-          if(!t)return {coverage:0,robustness:0,available:0,total:29,xg:0};
-          const starters=Array.isArray(lineup?.starters)?lineup.starters:[];
-          const playerSamples=starters.filter(p=>playerProfile(p,teamId)).length;
+          if(!t)return {coverage:0,robustness:0,available:0,total:25,xg:0};
           const checks=[
             (t.matches||0)>=3,
             has(t.goalsFor)&&has(t.goalsAgainst),
@@ -171,11 +147,7 @@ const norm=s=>{
             has(t.bigChances)&&has(t.touchesOppBox),
             has(t.npxgForRecent)&&has(t.npxgAgainstRecent),
             has(t.progressivePassDistance)&&has(t.passes),
-            (t.passNetworkMatches||0)>=2&&has(t.passNetworkCentralization),
-            (t.heatmapMatches||0)>=2&&has(t.heatmapAttackingThirdPct),
             (t.secondHalfMatches||0)>=3&&has(t.xgSecondHalfFor)&&has(t.xgSecondHalfAgainst),
-            (t.momentumMatches||0)>=2&&has(t.momentumControlPct),
-            starters.length>=7&&playerSamples>=5
           ];
           const available=checks.filter(Boolean).length;
           const coverage=available/checks.length*100;
@@ -233,7 +205,7 @@ const norm=s=>{
       panel.appendChild(disclaimer);
       const checklist=document.createElement("small");
       checklist.className="pitch-xg-note";
-      checklist.textContent="Entram atualmente nas probabilidades TOP 3: xG/xGA e npxG, xGOT, forma e golos recentes, divisão casa/fora, Elo, xT/xAG, xG de bolas paradas, percentagem de defesas validada, posse/controlo territorial e descanso. A primeira parte usa xG específico quando há amostra. Dados contextuais disponíveis (não alteram ainda as probabilidades): classificação, momentum, heatmaps, rede de passes, carga física, duelos/cartões, estilo tático e forma individual. Alinhamentos só são confirmados quando a API o indica. A confiança avalia a robustez dos inputs do modelo; a cobertura inclui também indicadores contextuais. O backtest ainda não valida o TOP 3 completo.";
+      checklist.textContent="Entram atualmente nas probabilidades TOP 3: xG/xGA e npxG, xGOT, forma e golos recentes, divisão casa/fora, Elo, xT/xAG, xG de bolas paradas, percentagem de defesas validada, posse/controlo territorial e descanso. A primeira parte usa xG específico quando há amostra. Dados contextuais disponíveis (não alteram ainda as probabilidades): classificação, carga física, duelos/cartões e estilo tático. Alinhamentos só são confirmados quando a API o indica. A confiança avalia a robustez dos inputs do modelo; a cobertura inclui também indicadores contextuais. O backtest ainda não valida o TOP 3 completo.";
       panel.appendChild(checklist);
       if(backtest){
         const bt=document.createElement("small");
@@ -272,7 +244,7 @@ const norm=s=>{
         const row=document.createElement("small");row.textContent="Classificação: indisponível para este jogo.";contextBody.appendChild(row);
       }
       const limitations=document.createElement("small");
-      limitations.textContent="A análise não dispõe de dados fiáveis sobre estado real do relvado, dimensões, lotação, minutos acumulados de todos os jogadores, profundidade qualitativa do banco, regressos não comunicados, viagens efetivas, ambiente interno ou motivação subjetiva. A forma individual só é apresentada quando existem estatísticas de jogadores e alinhamento disponível.";
+      limitations.textContent="A análise não dispõe de dados fiáveis sobre estado real do relvado, dimensões, lotação, minutos acumulados de todos os jogadores, profundidade qualitativa do banco, regressos não comunicados, viagens efetivas, ambiente interno ou motivação subjetiva. Os onzes são apresentados separadamente e só são identificados como confirmados quando a API o indica.";
       contextBody.appendChild(limitations);
       extra.appendChild(contextBody);
       panel.appendChild(extra);
@@ -290,8 +262,6 @@ const norm=s=>{
     window.FutLabPitchBaseline=pitchBaseline;
     Object.values(data.teams).forEach(t=>{if(t.name) byName[norm(t.name)]=t;});
     pitchMatches=data.matches||{};
-    playerProfiles=data.playerProfiles||{};
-    window.FutLabPlayerProfiles=playerProfiles;
     window.FutLabTeamStats=byName;
     render();
     const root=document.getElementById("root");
