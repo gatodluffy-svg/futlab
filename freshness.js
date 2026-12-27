@@ -5,6 +5,8 @@
   const DATA_STALE_MS = 3 * 60 * 60 * 1000;
   const LINEUPS_STALE_MS = 3 * 60 * 60 * 1000;
   const CHECK_MS = 5 * 60 * 1000;
+  const LIVE_STALE_MS = 60 * 60 * 1000;
+  const LIVE_STATUSES = ["1H", "HT", "2H", "ET", "BT", "LIVE", "P", "SUSP"];
   const sessionPredictionAt = new Date();
   const fmt = value => {
     if (!value) return "indisponível";
@@ -22,7 +24,7 @@
     const meta = document.createElement("div");
     meta.className = "freshness-meta";
     meta.setAttribute("aria-live", "polite");
-    meta.innerHTML = '<span class="freshness-state">A verificar atualidade dos dados…</span><span class="freshness-data">Dados reais: a consultar</span><span class="freshness-pred">TOP 3: calculado nesta sessão · ' + fmt(sessionPredictionAt) + '</span><span class="freshness-lineups">Onzes: a consultar</span>';
+    meta.innerHTML = '<span class="freshness-state">A verificar atualidade dos dados…</span><span class="freshness-data">Dados reais: a consultar</span><span class="freshness-live">Em direto: a consultar</span><span class="freshness-pred">TOP 3: calculado nesta sessão · ' + fmt(sessionPredictionAt) + '</span><span class="freshness-lineups">Onzes: a consultar</span>';
     status.append(meta);
     return meta;
   };
@@ -31,6 +33,7 @@
     if (!meta) return;
     const state = meta.querySelector(".freshness-state");
     const dataLabel = meta.querySelector(".freshness-data");
+    const liveLabel = meta.querySelector(".freshness-live");
     const lineupLabel = meta.querySelector(".freshness-lineups");
     try {
       const [dataResponse, lineupResponse] = await Promise.all([
@@ -41,15 +44,22 @@
       const data = await dataResponse.json();
       const lineups = lineupResponse.ok ? await lineupResponse.json() : null;
       const dataAt = data.updatedAt;
+      const liveAt = data.liveUpdatedAt;
+      const activeLive = (data.matches || []).some(match =>
+        match.live && LIVE_STATUSES.includes(String(match.live.status || "").toUpperCase())
+      );
       const ageData = age(dataAt);
+      const ageLive = age(liveAt);
       dataLabel.textContent = "Dados reais: " + fmt(dataAt);
+      liveLabel.textContent = "Em direto: última resposta " + fmt(liveAt);
+      const staleLive = activeLive && ageLive > LIVE_STALE_MS;
       const checked = Object.values(lineups?.matches || {}).map(x => x.checkedAt).filter(Boolean).sort().pop();
       lineupLabel.textContent = "Onzes: última consulta " + fmt(checked);
       const staleData = ageData > DATA_STALE_MS || ageData < -5 * 60 * 1000;
       const staleLineups = !checked || age(checked) > LINEUPS_STALE_MS;
       const hasFuture = ageData < -5 * 60 * 1000;
-      state.textContent = hasFuture ? "Relógio/dados com data futura" : staleData ? "Dados reais desatualizados" : staleLineups ? "Dados recentes · onzes a rever" : "Dados reais atualizados";
-      meta.classList.toggle("is-stale", staleData || staleLineups || hasFuture);
+      state.textContent = hasFuture ? "Relógio/dados com data futura" : staleData ? "Dados reais desatualizados" : staleLive ? "Placar em direto desatualizado" : staleLineups ? "Dados recentes · onzes a rever" : "Dados reais atualizados";
+      meta.classList.toggle("is-stale", staleData || staleLineups || hasFuture || staleLive);
       meta.classList.toggle("is-fresh", !staleData && !staleLineups && !hasFuture);
       meta.title = "Data e hora apresentadas no fuso local do dispositivo. Os onzes podem ser previstos ou oficiais, conforme a fonte.";
     } catch (error) {
