@@ -6,6 +6,7 @@ on:
       - 'tests/*.py'
       - 'merge_live.py'
       - 'bets.js'
+      - 'onzes.js'
       - 'pitchapi.js'
       - 'index.html'
       - 'sw.js'
