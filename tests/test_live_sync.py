@@ -85,7 +85,7 @@ class LiveMatchingTests(unittest.TestCase):
         self.assertEqual(lineup_checkpoint(start, now, checks), "40")
         checks["40"] = {"at": now.isoformat()}
         self.assertIsNone(lineup_checkpoint(start, now, checks))
-        fifteen = start - datetime.timedelta(minutes=25)
+        fifteen = start - datetime.timedelta(minutes=15)
         self.assertEqual(lineup_checkpoint(start, fifteen, checks), "15")
         checks["15"] = {"at": fifteen.isoformat()}
         self.assertIsNone(lineup_checkpoint(start, fifteen, checks))
