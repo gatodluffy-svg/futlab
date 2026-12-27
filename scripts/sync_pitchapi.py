@@ -144,7 +144,7 @@ for dt, m in upcoming:
             refresh = (TODAY - datetime.datetime.fromisoformat(fetched.replace("Z","+00:00"))).total_seconds() > 43200
         except Exception:
             refresh = True
-    if not refresh and context.get("summary") is not None:
+    if not refresh:
         continue
     try:
         summary = api(f"/matches/{mid}", optional=True)
@@ -208,18 +208,20 @@ for dt, m in finished:
             retry = True
     if last and not retry:
         continue
-    if all(old.get("details", {}).get(k) is not None for k in ("shots","stats","advanced")):
+    if all(old.get("details", {}).get(k) is not None for k in ("shots","stats","advanced","match","events")):
         continue
     if updated >= MAX_ENRICH:
         break
     details = old.get("details", {})
     for key, suffix in [
-        ("shots","shots"), ("stats","stats"), ("advanced","advanced")
+        ("shots","shots"), ("stats","stats"), ("advanced","advanced"),
+        ("match",""), ("events","events")
     ]:
         if details.get(key):
             continue
         try:
-            details[key] = api(f"/matches/{mid}/{suffix}", optional=True)
+            endpoint = f"/matches/{mid}" if key == "match" else f"/matches/{mid}/{suffix}"
+            details[key] = api(endpoint, optional=True)
         except Exception as exc:
             errors += 1
             print(f"Falha opcional {mid}/{suffix}: {exc}")
@@ -532,10 +534,52 @@ for dt, fixture in upcoming:
         }
         rec["context"] = ctx
 
+# Perfil disciplinar dos árbitros, calculado apenas a partir de jogos com árbitro
+# identificado e eventos disponíveis. Amostras pequenas são assinaladas no frontend.
+referee_totals = {}
+for rec in records.values():
+    details = rec.get("details") or {}
+    summary = details.get("match") or (rec.get("context") or {}).get("summary") or {}
+    referee = summary.get("referee")
+    referee_name = referee.get("name") if isinstance(referee, dict) else referee if isinstance(referee, str) else None
+    events_data = details.get("events")
+    events = unwrap_list(events_data, "events")
+    if not referee_name or not events:
+        continue
+    bucket = referee_totals.setdefault(referee_name, {"matches":0,"yellowCards":0,"redCards":0,"penalties":0})
+    bucket["matches"] += 1
+    for event in events:
+        kind = str(event.get("type") or event.get("event_type") or event.get("kind") or "").lower().replace("_","")
+        if kind in ("yellowcard","yellow"):
+            bucket["yellowCards"] += 1
+        elif kind in ("redcard","red"):
+            bucket["redCards"] += 1
+        elif kind in ("penalty","penaltyawarded"):
+            bucket["penalties"] += 1
+referee_profiles = {}
+for name, bucket in referee_totals.items():
+    n = bucket["matches"]
+    referee_profiles[name] = {
+        **bucket,
+        "avgYellowCards": round(bucket["yellowCards"]/n,2) if n else None,
+        "avgRedCards": round(bucket["redCards"]/n,2) if n else None,
+        "penaltiesPerMatch": round(bucket["penalties"]/n,2) if n else None
+    }
+for dt, fixture in upcoming:
+    rec = records.get(fixture["id"])
+    if rec is None:
+        continue
+    ctx = rec.get("context") or {}
+    meta = ctx.get("summary") or {}
+    referee = meta.get("referee")
+    referee_name = referee.get("name") if isinstance(referee, dict) else referee if isinstance(referee, str) else None
+    ctx["refereeProfile"] = referee_profiles.get(referee_name) if referee_name else None
+    rec["context"] = ctx
+
 out = {
     "source":"PitchAPI", "updatedAt":TODAY.isoformat(),
     "leagueCount":len(LEAGUES), "fixtureCount":len(fixtures),
-    "standings":tables,
+    "standings":tables, "refereeProfiles":referee_profiles,
     "enrichedMatches":sum(1 for x in records.values() if (x.get("details") or {}).get("shots")),
     "teamCount":len(teams), "teams":teams, "matches":records,
     "lastRun":{"enriched":updated,"lineups":lineup_updates,"context":context_updates,"optionalErrors":errors,
