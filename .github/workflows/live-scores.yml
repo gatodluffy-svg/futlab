@@ -2,6 +2,7 @@ name: FutLab live scores
 on:
   workflow_dispatch:
   schedule:
+    # Twice-hourly polling stays within the 82-request daily safety budget.
     - cron: "7,37 * * * *"
   push:
     paths:
