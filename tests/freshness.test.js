@@ -22,7 +22,7 @@ function fixture(overrides = {}) {
     "an in-play calendar match without a recent live feed must be reported stale");
   assert.equal(result.counts.calendarLive, 1);
   assert.equal(result.counts.missingLiveFeed, 1);
-  assert.match(result.labels.live, /sem feed em 1/);
+  assert.match(result.labels.live, /1 sem feed/);
   assert.match(result.state, /jogos em curso/);
   assert.doesNotMatch(Object.values(result.labels).join(" "),
     /odds|lesões|meteorologia|API-Football|Open-Meteo|PitchAPI|Onzes/i);
