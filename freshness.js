@@ -92,7 +92,8 @@
       (activeLive.length ? " · estatísticas recentes " + freshStats + "/" + activeLive.length : "");
     const lineupLabel = "Onzes: " + Object.keys(lineupMatches).length +
       " jogos na janela · " + confirmedLineups + " confirmados · histórico de " +
-      Object.keys(history).length + " equipas · verificado " + fmt(checkedAt);
+      Object.keys(history).length + " equipas · última verificação " + fmt(checkedAt) +
+      (staleLineupEntries ? " · " + staleLineupEntries + " previsões antigas" : "");
     const pitchLabel = "PitchAPI: " + teamCount + " equipas · " +
       profileCount.toLocaleString("pt-PT") + " perfis · " + pitchMatches +
       " jogos futuros · snapshot " + fmt(pitchData?.updatedAt) +
