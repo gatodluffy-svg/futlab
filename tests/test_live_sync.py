@@ -23,9 +23,6 @@ class LiveStateTests(unittest.TestCase):
         self.assertEqual(data["matches"][0]["live"]["status"], "1H")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 from scripts.api_quota import (
     PROVIDER_DAILY_LIMIT, LIVE_FIXTURE_REQUESTS, LIVE_STATS_REQUESTS,
     EXTERNAL_DAILY_REQUESTS, MAX_DAILY_REQUESTS,
@@ -38,3 +35,7 @@ class ApiQuotaTests(unittest.TestCase):
         self.assertEqual(EXTERNAL_DAILY_REQUESTS, 39)
         self.assertEqual(MAX_DAILY_REQUESTS, 95)
         self.assertLessEqual(MAX_DAILY_REQUESTS, PROVIDER_DAILY_LIMIT)
+
+
+if __name__ == "__main__":
+    unittest.main()
