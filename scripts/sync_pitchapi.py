@@ -21,7 +21,6 @@ CUTOFF = TODAY - datetime.timedelta(days=240)
 MAX_ENRICH = 50
 MAX_PLAYER_ENRICH = 15
 PLAYER_LOOKBACK_DAYS = 60
-MAX_CONTEXT = 40
 DELAY = 0.35
 CACHE_PATH = Path("pitchapi-data.json")
 CATALOG_PATH = Path("pitchapi-leagues.json")
@@ -198,41 +197,6 @@ for _, fixture in upcoming:
     record.setdefault("details", {})
     record.setdefault("context", {})
 
-# Contexto pré-jogo: resumo oficial (árbitro/estádio) e H2H. Atualiza no máximo
-# 40 jogos por execução e reutiliza dados recentes para proteger a quota da API.
-context_updates = 0
-for dt, m in upcoming:
-    if context_updates >= MAX_CONTEXT:
-        break
-    mid = m["id"]
-    old = records.get(mid, {})
-    context = old.get("context") or {}
-    fetched = context.get("fetchedAt")
-    refresh = True
-    if fetched:
-        try:
-            refresh = (TODAY - datetime.datetime.fromisoformat(fetched.replace("Z","+00:00"))).total_seconds() > 43200
-        except Exception:
-            refresh = True
-    if not refresh:
-        continue
-    try:
-        summary = api(f"/matches/{mid}", optional=True)
-        h2h = api(f"/matches/{mid}/h2h", optional=True)
-        old_context = old.get("context") or {}
-        context = {**old_context, "summary": summary, "h2h": h2h, "fetchedAt": TODAY.isoformat()}
-        records[mid] = {
-            "id": mid, "league": m.get("_futlab_league"),
-            "season": m.get("_futlab_season"), "time_utc": m.get("time_utc"),
-            "home_team": m.get("home_team"), "away_team": m.get("away_team"),
-            "status": m.get("status"), "score_home": None, "score_away": None,
-            "details": old.get("details", {}), "context": context,
-            "lastFetched": old.get("lastFetched"),
-        }
-        context_updates += 1
-    except Exception as exc:
-        print(f"Falha contexto pré-jogo {mid}: {exc}")
-
 # Elo por competição: ajusta a força dos adversários sem comparar ligas diferentes.
 elo = {}
 elo_before = {}
@@ -278,7 +242,7 @@ for dt, m in finished:
             retry = True
     if last and not retry and old.get("analysisVersion", 0) >= 2:
         continue
-    if old.get("analysisVersion", 0) >= 2 and all(old.get("details", {}).get(k) is not None for k in ("shots","stats","advanced","match","events")):
+    if old.get("analysisVersion", 0) >= 2 and all(old.get("details", {}).get(k) is not None for k in ("shots","stats","advanced","events")):
         continue
     if updated >= MAX_ENRICH:
         break
@@ -290,8 +254,7 @@ for dt, m in finished:
         if details.get(key):
             continue
         try:
-            endpoint = f"/matches/{mid}" if key == "match" else f"/matches/{mid}/{suffix}"
-            details[key] = api(endpoint, optional=True)
+            details[key] = api(f"/matches/{mid}/{suffix}", optional=True)
         except Exception as exc:
             errors += 1
             print(f"Falha opcional {mid}/{suffix}: {exc}")
@@ -1139,63 +1102,24 @@ for dt, fixture in upcoming:
         }
         rec["context"] = ctx
 
-# Perfil disciplinar dos árbitros, calculado apenas a partir de jogos com árbitro
-# identificado e eventos disponíveis. Amostras pequenas são assinaladas no frontend.
-referee_totals = {}
-for rec in records.values():
-    details = rec.get("details") or {}
-    summary = details.get("match") or (rec.get("context") or {}).get("summary") or {}
-    referee = summary.get("referee")
-    referee_name = referee.get("name") if isinstance(referee, dict) else referee if isinstance(referee, str) else None
-    events_data = details.get("events")
-    events = unwrap_list(events_data, "events")
-    if not referee_name or not events:
-        continue
-    bucket = referee_totals.setdefault(referee_name, {"matches":0,"yellowCards":0,"redCards":0,"penalties":0})
-    bucket["matches"] += 1
-    for event in events:
-        kind = str(event.get("type") or event.get("event_type") or event.get("kind") or "").lower().replace("_","").replace(" ","").replace("-","")
-        if kind in ("yellowcard","yellow"):
-            bucket["yellowCards"] += 1
-        elif kind in ("redcard","red"):
-            bucket["redCards"] += 1
-        elif kind in ("penalty","penaltyawarded") or (kind == "goal" and event.get("is_penalty") is True):
-            bucket["penalties"] += 1
-referee_profiles = {}
-for name, bucket in referee_totals.items():
-    n = bucket["matches"]
-    referee_profiles[name] = {
-        **bucket,
-        "avgYellowCards": round(bucket["yellowCards"]/n,2) if n else None,
-        "avgRedCards": round(bucket["redCards"]/n,2) if n else None,
-        "penaltiesPerMatch": round(bucket["penalties"]/n,2) if n else None
-    }
-for dt, fixture in upcoming:
-    rec = records.get(fixture["id"])
-    if rec is None:
-        continue
-    ctx = rec.get("context") or {}
-    meta = ctx.get("summary") or {}
-    referee = meta.get("referee")
-    referee_name = referee.get("name") if isinstance(referee, dict) else referee if isinstance(referee, str) else None
-    ctx["refereeProfile"] = referee_profiles.get(referee_name) if referee_name else None
-    rec["context"] = ctx
-
 # Remove obsolete cached fields from integrations no longer used by FutLab.
 for rec in records.values():
     rec.pop("lineupFetched", None)
+    details = rec.get("details")
+    if isinstance(details, dict):
+        details.pop("match", None)
     ctx = rec.get("context") or {}
-    ctx.pop("apiFootball", None)
-    ctx.pop("weather", None)
+    for obsolete in ("apiFootball", "weather", "summary", "h2h", "refereeProfile"):
+        ctx.pop(obsolete, None)
     rec["context"] = ctx
 
 out = {
     "source":"PitchAPI", "updatedAt":TODAY.isoformat(),
     "leagueCount":len(LEAGUES), "fixtureCount":len(fixtures),
-    "standings":tables, "refereeProfiles":referee_profiles, "playerProfiles":player_profiles,
+    "standings":tables, "playerProfiles":player_profiles,
     "enrichedMatches":sum(1 for x in records.values() if (x.get("details") or {}).get("shots")),
     "teamCount":len(teams), "teams":teams, "matches":records,
-    "lastRun":{"enriched":updated,"playerDetails":player_updates,"context":context_updates,"optionalErrors":errors,
+    "lastRun":{"enriched":updated,"playerDetails":player_updates,"optionalErrors":errors,
                "finishedCandidates":len(finished),"upcomingCandidates":len(upcoming),"enrichLimit":MAX_ENRICH,"playerEnrichLimit":MAX_PLAYER_ENRICH,"playerLookbackDays":PLAYER_LOOKBACK_DAYS}
 }
 atomic_json(CACHE_PATH, out)
