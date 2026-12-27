@@ -19,6 +19,7 @@ TODAY = datetime.datetime.now(datetime.timezone.utc)
 CUTOFF = TODAY - datetime.timedelta(days=240)
 MAX_ENRICH = 50
 MAX_LINEUPS = 20
+MAX_CONTEXT = 40
 DELAY = 0.35
 CACHE_PATH = Path("pitchapi-data.json")
 CATALOG_PATH = Path("pitchapi-leagues.json")
@@ -127,6 +128,41 @@ for m in fixtures.values():
 finished.sort(reverse=True, key=lambda x:x[0])
 upcoming.sort(key=lambda x:x[0])
 
+# Contexto pré-jogo: resumo oficial (árbitro/estádio) e H2H. Atualiza no máximo
+# 40 jogos por execução e reutiliza dados recentes para proteger a quota da API.
+context_updates = 0
+for dt, m in upcoming:
+    if context_updates >= MAX_CONTEXT:
+        break
+    mid = m["id"]
+    old = records.get(mid, {})
+    context = old.get("context") or {}
+    fetched = context.get("fetchedAt")
+    refresh = True
+    if fetched:
+        try:
+            refresh = (TODAY - datetime.datetime.fromisoformat(fetched.replace("Z","+00:00"))).total_seconds() > 43200
+        except Exception:
+            refresh = True
+    if not refresh:
+        continue
+    try:
+        summary = api(f"/matches/{mid}", optional=True)
+        h2h = api(f"/matches/{mid}/h2h", optional=True)
+        context = {"summary": summary, "h2h": h2h, "fetchedAt": TODAY.isoformat()}
+        records[mid] = {
+            "id": mid, "league": m.get("_futlab_league"),
+            "season": m.get("_futlab_season"), "time_utc": m.get("time_utc"),
+            "home_team": m.get("home_team"), "away_team": m.get("away_team"),
+            "status": m.get("status"), "score_home": None, "score_away": None,
+            "details": old.get("details", {}), "context": context,
+            "lastFetched": old.get("lastFetched"),
+            "lineupFetched": old.get("lineupFetched")
+        }
+        context_updates += 1
+    except Exception as exc:
+        print(f"Falha contexto pré-jogo {mid}: {exc}")
+
 # Elo por competição: ajusta a força dos adversários sem comparar ligas diferentes.
 elo = {}
 elo_before = {}
@@ -170,20 +206,22 @@ for dt, m in finished:
             retry = (TODAY - datetime.datetime.fromisoformat(last.replace("Z","+00:00"))).total_seconds() > 86400
         except Exception:
             retry = True
-    if last and not retry:
+    if last and not retry and old.get("analysisVersion", 0) >= 2:
         continue
-    if all(old.get("details", {}).get(k) is not None for k in ("shots","stats","advanced")):
+    if old.get("analysisVersion", 0) >= 2 and all(old.get("details", {}).get(k) is not None for k in ("shots","stats","advanced","match","events")):
         continue
     if updated >= MAX_ENRICH:
         break
     details = old.get("details", {})
     for key, suffix in [
-        ("shots","shots"), ("stats","stats"), ("advanced","advanced")
+        ("shots","shots"), ("stats","stats"), ("advanced","advanced"),
+        ("match",""), ("events","events")
     ]:
         if details.get(key):
             continue
         try:
-            details[key] = api(f"/matches/{mid}/{suffix}", optional=True)
+            endpoint = f"/matches/{mid}" if key == "match" else f"/matches/{mid}/{suffix}"
+            details[key] = api(endpoint, optional=True)
         except Exception as exc:
             errors += 1
             print(f"Falha opcional {mid}/{suffix}: {exc}")
@@ -194,6 +232,8 @@ for dt, m in finished:
         "home_team": m.get("home_team"), "away_team": m.get("away_team"),
         "status": m.get("status"), "score_home": m.get("score_home"),
         "score_away": m.get("score_away"), "details": details,
+        "context": old.get("context", {}),
+        "analysisVersion": 2,
         "lastFetched": TODAY.isoformat()
     }
     updated += 1
@@ -220,6 +260,7 @@ for dt, m in upcoming:
             "home_team": m.get("home_team"), "away_team": m.get("away_team"),
             "status": m.get("status"), "score_home": None, "score_away": None,
             "details": {**old.get("details", {}), "lineups": lineup},
+            "context": old.get("context", {}),
             "lastFetched": old.get("lastFetched"), "lineupFetched": TODAY.isoformat()
         }
         lineup_updates += 1
@@ -287,11 +328,38 @@ for rec in records.values():
                      "xgot":metric("FirstHalf","expected_goals_on_target","away"),
                      "shots":metric("FirstHalf","total_shots","away")}
     }
+    advanced_data = (rec.get("details") or {}).get("advanced") or {}
+    advanced_by_id = {
+        (x.get("team") or {}).get("id"): x
+        for x in advanced_data.get("teams", [])
+        if isinstance(x, dict)
+    }
+    def stat_percent(period_name, key, side):
+        for period in unwrap_list(stats_data, "periods"):
+            if str(period.get("period", "")).lower() != period_name.lower():
+                continue
+            for group in period.get("groups", []):
+                for item in group.get("items", []):
+                    if item.get("key") == key:
+                        raw = str(item.get(side, ""))
+                        if "(" in raw and "%" in raw:
+                            try:
+                                return float(raw.split("(", 1)[1].split("%", 1)[0])
+                            except (TypeError, ValueError):
+                                return None
+        return None
     rating_pair = elo_before.get(rec.get("id"), (None, None))
     for idx, (team, opp, gf, ga, is_home) in enumerate((
         (home,away,hg,ag,True),(away,home,ag,hg,False)
     )):
         v, o = sums[team["id"]], sums[opp["id"]]
+        adv = advanced_by_id.get(team["id"], {})
+        territory = adv.get("territory") or {}
+        passing = adv.get("passing") or {}
+        defending = adv.get("defending") or {}
+        tempo = adv.get("tempo") or {}
+        side = "home" if is_home else "away"
+        opp_side = "away" if is_home else "home"
         team_games.setdefault(team["id"], {"name":team.get("name"),"games":[]})["games"].append({
             "date":stamp, "home":is_home, "goalsFor":gf, "goalsAgainst":ga,
             "xgFor":v["xg"] if v["xg_n"] else all_stats[team["id"]]["xg"],
@@ -304,6 +372,29 @@ for rec in records.values():
             "xgFirstHalfAgainst":first_half[opp["id"]]["xg"],
             "xgotFirstHalfFor":first_half[team["id"]]["xgot"],
             "shotsFirstHalfFor":first_half[team["id"]]["shots"],
+            "possession": territory.get("possession_pct") if isinstance(territory.get("possession_pct"), (int,float)) else metric("All","BallPossesion",side),
+            "fieldTilt": territory.get("field_tilt"),
+            "finalThirdEntries": territory.get("final_third_entries"),
+            "boxEntries": territory.get("box_entries"),
+            "passAccuracy": passing.get("pass_accuracy") if isinstance(passing.get("pass_accuracy"), (int,float)) else stat_percent("All","accurate_passes",side),
+            "passesIntoBox": passing.get("passes_into_box"),
+            "progressivePasses": passing.get("progressive_passes"),
+            "keyPasses": passing.get("key_passes"),
+            "passesInOppHalf": metric("All","opposition_half_passes",side),
+            "ppda": defending.get("ppda"),
+            "directSpeed": tempo.get("direct_speed"),
+            "passesPerSequence": tempo.get("passes_per_sequence"),
+            "avgDefensiveActionX": defending.get("avg_defensive_action_x"),
+            "directAttacks": tempo.get("direct_attacks"),
+            "buildupAttacks": tempo.get("buildup_attacks"),
+            "xgSetPlay": metric("All","expected_goals_set_play",side),
+            "xgAgainstSetPlay": metric("All","expected_goals_set_play",opp_side),
+            "xgOpenPlay": metric("All","expected_goals_open_play",side),
+            "corners": metric("All","corners",side),
+            "keeperSaves": metric("All","keeper_saves",side),
+            "shotsOnTargetAgainst": metric("All","ShotsOnTarget",opp_side),
+            "shotsOnTargetFor": metric("All","ShotsOnTarget",side),
+            "totalShots": metric("All","total_shots",side),
             "opponent":opp.get("name"),
             "opponentElo":rating_pair[1-idx],
             "eloBefore":rating_pair[idx],
@@ -321,6 +412,23 @@ for tid, obj in team_games.items():
     def average(items, key):
         vals = [g[key] for g in items if isinstance(g.get(key),(int,float))]
         return round(sum(vals)/len(vals),2) if vals else None
+    def weighted_average(items, key):
+        vals = [(g.get(key), i + 1) for i, g in enumerate(items)]
+        vals = [(v, w) for v, w in vals if isinstance(v, (int,float))]
+        return round(sum(v*w for v,w in vals)/sum(w for _,w in vals), 2) if vals else None
+    recent5 = games[-5:]
+    form_points = {"V":3,"E":1,"D":0}
+    weighted_form = [(form_points[outcome(g)], i+1) for i,g in enumerate(recent5) if g["goalsFor"] is not None and g["goalsAgainst"] is not None]
+    weighted_form_score = round(sum(v*w for v,w in weighted_form)/sum(w for _,w in weighted_form),2) if weighted_form else None
+    recent_cutoff = TODAY - datetime.timedelta(days=14)
+    games_last_14 = 0
+    for fixture in fixtures.values():
+        if str(fixture.get("status", "")).lower() != "finished":
+            continue
+        stamp = parse_dt(fixture)
+        ids = ((fixture.get("home_team") or {}).get("id"), (fixture.get("away_team") or {}).get("id"))
+        if stamp and stamp >= recent_cutoff and tid in ids:
+            games_last_14 += 1
     home_games = [g for g in games if g["home"]]
     away_games = [g for g in games if not g["home"]]
     last5 = valid[-5:]
@@ -339,6 +447,33 @@ for tid, obj in team_games.items():
         "opponentStrength": round(average(games,"opponentElo") or 1500.0, 1),
         "lastPlayed": last_played.get(tid).isoformat() if tid in last_played else None,
         "goalsFor": average(valid,"goalsFor"), "goalsAgainst": average(valid,"goalsAgainst"),
+        "xgForRecent": weighted_average(recent5,"xgFor"),
+        "xgAgainstRecent": weighted_average(recent5,"xgAgainst"),
+        "goalsForRecent": weighted_average(recent5,"goalsFor"),
+        "goalsAgainstRecent": weighted_average(recent5,"goalsAgainst"),
+        "formPointsWeighted": weighted_form_score,
+        "gamesLast14Days": games_last_14,
+        "conversionRate": round(100*sum(g["goalsFor"] for g in valid if isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0)/sum(g["totalShots"] for g in valid if isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0),2) if any(isinstance(g.get("totalShots"),(int,float)) and g["totalShots"]>0 for g in valid) else None,
+        "savePct": round(100*sum(g["keeperSaves"] for g in valid if isinstance(g.get("keeperSaves"),(int,float)) and isinstance(g.get("shotsOnTargetAgainst"),(int,float)) and g["shotsOnTargetAgainst"]>0)/sum(g["shotsOnTargetAgainst"] for g in valid if isinstance(g.get("keeperSaves"),(int,float)) and isinstance(g.get("shotsOnTargetAgainst"),(int,float)) and g["shotsOnTargetAgainst"]>0),2) if any(isinstance(g.get("keeperSaves"),(int,float)) and isinstance(g.get("shotsOnTargetAgainst"),(int,float)) and g["shotsOnTargetAgainst"]>0 for g in valid) else None,
+        "possession": average(games,"possession"),
+        "fieldTilt": average(games,"fieldTilt"),
+        "finalThirdEntries": average(games,"finalThirdEntries"),
+        "boxEntries": average(games,"boxEntries"),
+        "passAccuracy": average(games,"passAccuracy"),
+        "passesIntoBox": average(games,"passesIntoBox"),
+        "progressivePasses": average(games,"progressivePasses"),
+        "keyPasses": average(games,"keyPasses"),
+        "passesInOppHalf": average(games,"passesInOppHalf"),
+        "ppda": average(games,"ppda"),
+        "directSpeed": average(games,"directSpeed"),
+        "passesPerSequence": average(games,"passesPerSequence"),
+        "avgDefensiveActionX": average(games,"avgDefensiveActionX"),
+        "directAttacks": average(games,"directAttacks"),
+        "buildupAttacks": average(games,"buildupAttacks"),
+        "xgSetPlay": average(games,"xgSetPlay"),
+        "xgAgainstSetPlay": average(games,"xgAgainstSetPlay"),
+        "xgOpenPlay": average(games,"xgOpenPlay"),
+        "corners": average(games,"corners"),
         "form": "".join(outcome(g) for g in last5),
         "wins": sum(1 for g in last5 if outcome(g)=="V"),
         "draws": sum(1 for g in last5 if outcome(g)=="E"),
@@ -364,12 +499,111 @@ for tid, obj in team_games.items():
         "sample": games
     }
 
+# Classificação atual por competição, calculada apenas com resultados da época corrente.
+current_seasons = {
+    LEAGUES[lid]: ((catalog_by_id[lid].get("seasons") or [])[-1])
+    for lid in LEAGUES
+}
+standings = {}
+for fixture in fixtures.values():
+    league = fixture.get("_futlab_league")
+    if fixture.get("_futlab_season") != current_seasons.get(league):
+        continue
+    if str(fixture.get("status", "")).lower() != "finished":
+        continue
+    home, away = fixture.get("home_team") or {}, fixture.get("away_team") or {}
+    if not home.get("id") or not away.get("id"):
+        continue
+    try:
+        hg, ag = int(fixture.get("score_home")), int(fixture.get("score_away"))
+    except (TypeError, ValueError):
+        continue
+    for team in (home, away):
+        key = (league, team["id"])
+        standings.setdefault(key, {"teamId":team["id"],"name":team.get("name"),"league":league,
+            "played":0,"wins":0,"draws":0,"losses":0,"points":0,"goalsFor":0,"goalsAgainst":0})
+    h, a = standings[(league,home["id"])], standings[(league,away["id"])]
+    h["played"] += 1; a["played"] += 1
+    h["goalsFor"] += hg; h["goalsAgainst"] += ag
+    a["goalsFor"] += ag; a["goalsAgainst"] += hg
+    if hg > ag:
+        h["wins"] += 1; h["points"] += 3; a["losses"] += 1
+    elif hg < ag:
+        a["wins"] += 1; a["points"] += 3; h["losses"] += 1
+    else:
+        h["draws"] += 1; a["draws"] += 1; h["points"] += 1; a["points"] += 1
+tables = {}
+for league in LEAGUES.values():
+    rows = [v for (lg,_),v in standings.items() if lg == league]
+    rows.sort(key=lambda x:(-x["points"],-(x["goalsFor"]-x["goalsAgainst"]),-x["goalsFor"],x["name"] or ""))
+    for pos, row in enumerate(rows, 1):
+        row["goalDifference"] = row["goalsFor"] - row["goalsAgainst"]
+        row["position"] = pos
+    tables[league] = rows
+for dt, fixture in upcoming:
+    league = fixture.get("_futlab_league")
+    home_id = (fixture.get("home_team") or {}).get("id")
+    away_id = (fixture.get("away_team") or {}).get("id")
+    rec = records.get(fixture["id"])
+    if rec is not None:
+        ctx = rec.get("context") or {}
+        ctx["standings"] = {
+            "home": standings.get((league,home_id)),
+            "away": standings.get((league,away_id)),
+            "league": league,
+            "season": current_seasons.get(league)
+        }
+        rec["context"] = ctx
+
+# Perfil disciplinar dos árbitros, calculado apenas a partir de jogos com árbitro
+# identificado e eventos disponíveis. Amostras pequenas são assinaladas no frontend.
+referee_totals = {}
+for rec in records.values():
+    details = rec.get("details") or {}
+    summary = details.get("match") or (rec.get("context") or {}).get("summary") or {}
+    referee = summary.get("referee")
+    referee_name = referee.get("name") if isinstance(referee, dict) else referee if isinstance(referee, str) else None
+    events_data = details.get("events")
+    events = unwrap_list(events_data, "events")
+    if not referee_name or not events:
+        continue
+    bucket = referee_totals.setdefault(referee_name, {"matches":0,"yellowCards":0,"redCards":0,"penalties":0})
+    bucket["matches"] += 1
+    for event in events:
+        kind = str(event.get("type") or event.get("event_type") or event.get("kind") or "").lower().replace("_","").replace(" ","").replace("-","")
+        if kind in ("yellowcard","yellow"):
+            bucket["yellowCards"] += 1
+        elif kind in ("redcard","red"):
+            bucket["redCards"] += 1
+        elif kind in ("penalty","penaltyawarded"):
+            bucket["penalties"] += 1
+referee_profiles = {}
+for name, bucket in referee_totals.items():
+    n = bucket["matches"]
+    referee_profiles[name] = {
+        **bucket,
+        "avgYellowCards": round(bucket["yellowCards"]/n,2) if n else None,
+        "avgRedCards": round(bucket["redCards"]/n,2) if n else None,
+        "penaltiesPerMatch": round(bucket["penalties"]/n,2) if n else None
+    }
+for dt, fixture in upcoming:
+    rec = records.get(fixture["id"])
+    if rec is None:
+        continue
+    ctx = rec.get("context") or {}
+    meta = ctx.get("summary") or {}
+    referee = meta.get("referee")
+    referee_name = referee.get("name") if isinstance(referee, dict) else referee if isinstance(referee, str) else None
+    ctx["refereeProfile"] = referee_profiles.get(referee_name) if referee_name else None
+    rec["context"] = ctx
+
 out = {
     "source":"PitchAPI", "updatedAt":TODAY.isoformat(),
     "leagueCount":len(LEAGUES), "fixtureCount":len(fixtures),
+    "standings":tables, "refereeProfiles":referee_profiles,
     "enrichedMatches":sum(1 for x in records.values() if (x.get("details") or {}).get("shots")),
     "teamCount":len(teams), "teams":teams, "matches":records,
-    "lastRun":{"enriched":updated,"lineups":lineup_updates,"optionalErrors":errors,
+    "lastRun":{"enriched":updated,"lineups":lineup_updates,"context":context_updates,"optionalErrors":errors,
                "finishedCandidates":len(finished),"upcomingCandidates":len(upcoming),"lineupLimit":MAX_LINEUPS,"enrichLimit":MAX_ENRICH}
 }
 atomic_json(CACHE_PATH, out)
