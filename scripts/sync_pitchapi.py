@@ -901,7 +901,7 @@ for rec in records.values():
     if str(rec.get("status","")).lower() not in ("finished","ft","full_time"):
         continue
     match_date = parse_dt(rec.get("time_utc"))
-    if not match_date or match_date.date() < player_cutoff:
+    if not match_date or match_date.date() < player_cutoff.date():
         continue
     details = rec.get("details") or {}
     advanced_players = details.get("advancedPlayers") or {}
