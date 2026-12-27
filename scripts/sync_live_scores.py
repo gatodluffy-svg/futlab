@@ -3,14 +3,15 @@
 import datetime, hashlib, json, os, re, tempfile, unicodedata, urllib.request
 from pathlib import Path
 from live_utils import mark_missing_live_matches
+from api_quota import LIVE_FIXTURE_REQUESTS, LIVE_STATS_REQUESTS, MAX_DAILY_REQUESTS
 from urllib.parse import urlencode
 
 KEY = os.environ.get("APIFOOTBALL_KEY", "").strip()
 BASE = "https://v3.football.api-sports.io"
 DATA_PATH = Path("data.json")
 CACHE_PATH = Path("api-sports-live-cache.json")
-LIVE_DAILY_LIMIT = 48
-STATS_DAILY_LIMIT = 8
+LIVE_DAILY_LIMIT = LIVE_FIXTURE_REQUESTS
+STATS_DAILY_LIMIT = LIVE_STATS_REQUESTS
 LIVE_TTL_SECONDS = 25 * 60
 STATS_TTL_SECONDS = 2 * 60 * 60
 UTC = datetime.timezone.utc
@@ -189,5 +190,5 @@ print(json.dumps({
     "liveFixturesReturned": len(live_rows), "matchesUpdated": updated, "matchesRetired": retired,
     "liveRequestsToday": cache.get("liveCalls"), "statsRequestsToday": cache.get("statsCalls"),
     "liveDailyCap": LIVE_DAILY_LIMIT, "statsDailyCap": STATS_DAILY_LIMIT,
-    "combinedApiSportsDailyBudget": "max 95 (48 live + 8 stats + 39 external)"
+    "combinedApiSportsDailyBudget": f"{MAX_DAILY_REQUESTS} (48 live + 8 stats + 39 external)"
 }, ensure_ascii=False))
