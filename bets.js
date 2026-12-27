@@ -146,6 +146,8 @@ function evidence(t){
 function liveTop2(match){
  const live=match&&match.live, minute=Number(live?.elapsed), status=String(live?.status||"").toUpperCase();
  if(!live||!Number.isFinite(minute)||minute<1||minute>120||!["1H","HT","2H","ET","BT","LIVE","P","SUSP","INT"].includes(status))return null;
+ const statsAt=Date.parse(live.statsUpdatedAt||"");
+ if(!Number.isFinite(statsAt)||Date.now()-statsAt>45*60*1000)return [];
  const stats=Array.isArray(live.stats)?live.stats:[], find=team=>stats.find(x=>norm(x.team)===norm(team))||{};
  const h=find(match.home),a=find(match.away),hc=finite(h.corners)?h.corners:null,ac=finite(a.corners)?a.corners:null,hs=finite(h.shotsTotal)?h.shotsTotal:null,as=finite(a.shotsTotal)?a.shotsTotal:null;
  const totalCorners=hc!==null&&ac!==null?hc+ac:null,totalShots=hs!==null&&as!==null?hs+as:null,candidates=[];
