@@ -984,7 +984,7 @@ for rec in records.values():
             "assists":numeric_stat(raw_stats,{"assists","goalassists"}) or 0,
             "xg":shot.get("xg",numeric_stat(raw_stats,{"expectedgoals","xg"})),
             "shots":shot.get("shots",numeric_stat(raw_stats,{"totalshots","shots"})),
-            "shotsOnTarget":shot.get("onTarget",numeric_stat(raw_stats,{"shotson target","shotson target"})),
+            "shotsOnTarget":shot.get("onTarget",numeric_stat(raw_stats,{"shotsontarget","shotsontargettotal"})),
             "xag":creation.get("xag",numeric_stat(raw_stats,{"expectedassists","xa"})),
             "xgChain":creation.get("xg_chain"),
             "xgBuildup":creation.get("xg_buildup"),
