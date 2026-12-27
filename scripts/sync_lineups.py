@@ -79,8 +79,49 @@ def validate_pitchapi_cache(cache):
     return cache
 
 
-def fixtures_from_cache():
-    cache = validate_pitchapi_cache(load("pitchapi-data.json", None))
+def quota_pause_active(cache, at=None):
+    """Return True while the full PitchAPI cache is marked as quota-paused."""
+    raw = (cache or {}).get("quotaPauseUntil")
+    if not raw:
+        return False
+    try:
+        until = parse(raw)
+        if until.tzinfo is None:
+            until = until.replace(tzinfo=dt.timezone.utc)
+        current = at or now()
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=dt.timezone.utc)
+        return current < until
+    except (TypeError, ValueError):
+        return False
+
+
+def lineup_entry_from_cache(fixture, cache_updated_at=None):
+    """Convert a cached PitchAPI predicted/confirmed lineup into the app shape."""
+    details = fixture.get("details") or {}
+    raw = details.get("lineups")
+    if not isinstance(raw, dict):
+        return None
+    home_raw, away_raw = raw.get("home"), raw.get("away")
+    if not isinstance(home_raw, dict) or not isinstance(away_raw, dict):
+        return None
+    timestamp = fixture.get("lineupFetched") or fixture.get("lastFetched") or cache_updated_at
+    if not timestamp:
+        return None
+    return {
+        "league": fixture.get("_futlab_league") or fixture.get("league"),
+        "time_utc": fixture.get("time_utc"),
+        "homeName": (fixture.get("home_team") or {}).get("name"),
+        "awayName": (fixture.get("away_team") or {}).get("name"),
+        "home": side(home_raw),
+        "away": side(away_raw),
+        "checkedAt": timestamp,
+        "source": "PitchAPI cache",
+    }
+
+
+def fixtures_from_cache(cache=None):
+    cache = validate_pitchapi_cache(cache if cache is not None else load("pitchapi-data.json", None))
     records = cache["matches"]
     out = []
     for mid, match in records.items():
@@ -104,7 +145,12 @@ def finished_fixtures(league_names):
         out += [m for m in rows if str(m.get("status", "")).lower() == "finished" and m.get("time_utc")]
     return sorted(out, key=lambda m: m["time_utc"], reverse=True)
 
-def update_history(history, matches):
+def update_history(history, matches, allow_api=True):
+    """Guarda os titulares dos últimos jogos; não chama a API durante pausa de quota."""
+    if not allow_api:
+        print("PitchAPI em pausa por quota: histórico dos titulares mantido sem novos pedidos.")
+        return
+
     """Guarda os titulares dos últimos jogos de cada equipa que vai jogar."""
     today = now().date().isoformat()
     need = {}
@@ -193,23 +239,39 @@ def run_once():
     history = data.get("history") or {}
     before = signature(data)
     t = now()
-    fixtures = fixtures_from_cache()
+    cache = validate_pitchapi_cache(load("pitchapi-data.json", None))
+    quota_paused = quota_pause_active(cache, t)
+    fixtures = fixtures_from_cache(cache)
     window = [m for m in fixtures if -SHOW_AFTER <= parse(m["time_utc"]) - t <= SOON]
-    update_history(history, window)
+    if quota_paused:
+        print("PitchAPI em pausa por quota até " + str(cache.get("quotaPauseUntil")) + "; a usar apenas a cache local dos onzes.")
+    update_history(history, window, allow_api=not quota_paused)
     matches, checked = {}, 0
     for m in window:
         mid, start = m["id"], parse(m["time_utc"])
         entry = old_matches.get(mid)
+        if not entry:
+            entry = lineup_entry_from_cache(m, cache.get("updatedAt"))
         hot = -HOT_AFTER <= start - t <= HOT_BEFORE
-        confirmed = bool(entry) and entry["home"]["confirmed"] and entry["away"]["confirmed"]
-        stale = not entry or (t - parse(entry["checkedAt"])) > dt.timedelta(hours=3)
-        if (hot and not confirmed) or (stale and start > t):
+        confirmed = (
+            bool(entry)
+            and bool((entry.get("home") or {}).get("confirmed"))
+            and bool((entry.get("away") or {}).get("confirmed"))
+        )
+        try:
+            checked_at = parse(entry["checkedAt"]) if entry and entry.get("checkedAt") else None
+        except (TypeError, ValueError):
+            checked_at = None
+        stale = not checked_at or (t - checked_at) > dt.timedelta(hours=3)
+        needs_refresh = (hot and not confirmed) or (stale and start > t)
+        if needs_refresh and not quota_paused:
             raw = api(f"/matches/{mid}/lineups")
             checked += 1
             if raw:
                 entry = {"league": m.get("league"), "time_utc": m["time_utc"],
                          "homeName": m["home_team"].get("name"), "awayName": m["away_team"].get("name"),
-                         "home": side(raw.get("home")), "away": side(raw.get("away")), "checkedAt": t.isoformat()}
+                         "home": side(raw.get("home")), "away": side(raw.get("away")), "checkedAt": t.isoformat(),
+                         "source": "PitchAPI"}
         if entry:
             entry["usual"] = {"home": regulars(history.get(m["home_team"]["id"])),
                               "away": regulars(history.get(m["away_team"]["id"]))}
@@ -230,10 +292,13 @@ def run_once():
         OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     pending = [parse(m["time_utc"]) - t for m in fixtures
                if -HOT_AFTER <= parse(m["time_utc"]) - t <= HOT_BEFORE
-               and not (matches.get(m["id"], {}).get("home", {}).get("confirmed")
-                        and matches.get(m["id"], {}).get("away", {}).get("confirmed"))]
-    n_conf = sum(1 for v in matches.values() if v["home"]["confirmed"] and v["away"]["confirmed"])
-    n_usual = sum(1 for v in matches.values() if v["usual"]["home"]["players"] and v["usual"]["away"]["players"])
+               and not ((matches.get(m["id"], {}).get("home") or {}).get("confirmed")
+                        and (matches.get(m["id"], {}).get("away") or {}).get("confirmed"))]
+    n_conf = sum(1 for v in matches.values()
+                 if (v.get("home") or {}).get("confirmed") and (v.get("away") or {}).get("confirmed"))
+    n_usual = sum(1 for v in matches.values()
+                  if (v.get("usual", {}).get("home") or {}).get("players")
+                  and (v.get("usual", {}).get("away") or {}).get("players"))
     print(f"{t:%H:%M} UTC: {len(matches)} jogos, {checked} consultados, {n_conf} onzes confirmados, "
           f"{n_usual} com titulares habituais, alterado={changed}, heartbeat={heartbeat_due}, publicar={publish_due}")
     return publish_due, min(pending) if pending else None
