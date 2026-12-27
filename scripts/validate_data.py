@@ -32,7 +32,6 @@ def timestamp(value, label):
         return None
 
 data = read_json("data.json")
-pitch = read_json("pitchapi-data.json")
 lineups = read_json("lineups.json")
 report = read_json("pitchapi-backtest.json")
 app_data = read_json("pitchapi-app.json")
@@ -80,7 +79,6 @@ else:
     print(f"data.json: {len(matches)} jogos, {len(leagues)} ligas, {future} futuros, {scheduled} agendados")
 
 timestamp(data.get("updatedAt"), "data.json")
-timestamp(pitch.get("updatedAt"), "pitchapi-data.json")
 timestamp(app_data.get("updatedAt"), "pitchapi-app.json")
 if not isinstance(app_data.get("teams"), dict) or not app_data.get("teams"):
     errors.append("pitchapi-app.json: equipas em falta/estrutura inválida")
@@ -88,17 +86,21 @@ if not isinstance(app_data.get("matches"), dict):
     errors.append("pitchapi-app.json: jogos em falta/estrutura inválida")
 else:
     print(f"PitchAPI app: {len(app_data['matches'])} jogos futuros, {len(app_data.get('teams') or {})} equipas")
-if pitch.get("source") != "PitchAPI":
-    errors.append("pitchapi-data.json não identifica PitchAPI")
-if pitch.get("leagueCount", 0) < 6:
-    errors.append("PitchAPI: menos de 6 ligas")
-if pitch.get("teamCount", 0) < 80:
-    errors.append(f"PitchAPI: poucas equipas ({pitch.get('teamCount')})")
-if len(pitch.get("playerProfiles", {})) < 100:
-    errors.append("PitchAPI: poucos perfis de jogadores")
-if len(pitch.get("matches", {})) < 100:
-    errors.append("PitchAPI: poucos jogos enriquecidos")
-print(f"PitchAPI: {pitch.get('teamCount')} equipas, {len(pitch.get('matches', {}))} jogos enriquecidos, {len(pitch.get('playerProfiles', {}))} perfis")
+if app_data.get("source") != "PitchAPI":
+    errors.append("pitchapi-app.json não identifica PitchAPI")
+teams = app_data.get("teams") or {}
+profiles = app_data.get("playerProfiles") or {}
+app_matches = app_data.get("matches") or {}
+if len(teams) < 80:
+    errors.append(f"PitchAPI app: poucas equipas ({len(teams)})")
+if len(profiles) < 100:
+    errors.append(f"PitchAPI app: poucos perfis de jogadores ({len(profiles)})")
+if len(app_matches) < 20:
+    errors.append(f"PitchAPI app: poucos jogos futuros ({len(app_matches)})")
+app_leagues = {str(m.get("league")) for m in app_matches.values() if m.get("league")}
+if len(app_leagues) < 4:
+    errors.append(f"PitchAPI app: poucas competições com jogos futuros ({len(app_leagues)})")
+print(f"PitchAPI: {len(teams)} equipas, {len(app_matches)} jogos futuros, {len(profiles)} perfis, {len(app_leagues)} competições")
 
 lineup_matches = lineups.get("matches", {})
 if not isinstance(lineup_matches, dict):
