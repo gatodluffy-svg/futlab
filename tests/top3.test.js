@@ -5,7 +5,6 @@ require("../bets.js");
 const match = { id: "unit-1", home: "Casa Teste", away: "Fora Teste", date: "2027-01-01T20:00:00Z" };
 const input = { probs: [55, 25, 20], lh: 1.65, la: 0.9, over25: 0.48, btts: 0.42 };
 const picks = window.FutLabTop3(match, input, false);
-
 assert.equal(picks.length, 3, "TOP3 devolve exatamente três escolhas");
 assert.deepEqual(picks.map(x => x.rank), [1, 2, 3], "ordem e rank são consistentes");
 assert.equal(new Set(picks.map(x => x.market)).size, 3, "não repete mercados");
@@ -17,4 +16,8 @@ for (const pick of picks) {
 }
 assert.ok(picks.every((x, i) => i === 0 || picks[i - 1].prob >= x.prob), "TOP3 ordenado por probabilidade decrescente");
 assert.ok(picks.some(x => x.label.includes("Casa Teste")), "rótulos usam equipa correta");
+const fractional = window.FutLabTop3(match, { ...input, probs: [0.55, 0.25, 0.20] }, false);
+const homeWin = fractional.find(x => x.label === "Vitória de Casa Teste");
+assert.equal(homeWin.prob, 55, "normaliza probabilidades expressas como frações");
+assert.deepEqual(window.FutLabTop3(match, { ...input, probs: [0, 0, 0] }, false), [], "rejeita distribuição sem probabilidade");
 console.log("TOP3 MODEL TESTS: PASS");
