@@ -13,7 +13,7 @@ CACHE_PATH = Path("api-sports-live-cache.json")
 LIVE_DAILY_LIMIT = LIVE_FIXTURE_REQUESTS
 STATS_DAILY_LIMIT = LIVE_STATS_REQUESTS
 LIVE_TTL_SECONDS = 25 * 60
-STATS_TTL_SECONDS = 2 * 60 * 60
+STATS_TTL_SECONDS = 25 * 60
 UTC = datetime.timezone.utc
 NOW = datetime.datetime.now(UTC)
 TODAY = NOW.date().isoformat()
@@ -123,8 +123,17 @@ else:
         live_rows = cache.get("liveRows") or []
         print("Pedido live falhou; cache usado:", str(exc)[:180])
 
+def stats_priority(row):
+    fixture_id = str((row.get("fixture") or {}).get("id") or "")
+    stats_entry = cache["fixtureStats"].get(fixture_id) or {}
+    attempted = parse_dt(stats_entry.get("attemptedAt") or stats_entry.get("fetchedAt"))
+    return attempted or datetime.datetime.min.replace(tzinfo=UTC)
+
+
 updated = 0
-for row in live_rows:
+# Give unqueried fixtures and the oldest stats snapshots priority. This prevents
+# the first fixtures in the provider feed from consuming the daily quota forever.
+for row in sorted(live_rows, key=stats_priority):
     teams = row.get("teams") or {}
     home, away = teams.get("home") or {}, teams.get("away") or {}
     fixture = row.get("fixture") or {}
@@ -161,7 +170,7 @@ for row in live_rows:
             except Exception as exc:
                 print("Estatísticas live falharam; cache usado:", str(exc)[:140])
         match["live"] = {
-            "stats": stats, "fixtureId": fixture.get("id"),
+            "stats": stats, "statsUpdatedAt": stats_cache.get("fetchedAt"), "fixtureId": fixture.get("id"),
             "status": status.get("short"), "statusLong": status.get("long"),
             "elapsed": status.get("elapsed"), "extra": status.get("extra"),
             "updatedAt": cache.get("liveFetchedAt") or (match.get("live") or {}).get("updatedAt"),
@@ -190,5 +199,5 @@ print(json.dumps({
     "liveFixturesReturned": len(live_rows), "matchesUpdated": updated, "matchesRetired": retired,
     "liveRequestsToday": cache.get("liveCalls"), "statsRequestsToday": cache.get("statsCalls"),
     "liveDailyCap": LIVE_DAILY_LIMIT, "statsDailyCap": STATS_DAILY_LIMIT,
-    "combinedApiSportsDailyBudget": f"{MAX_DAILY_REQUESTS} (48 live + 8 stats + 39 external)"
+    "combinedApiSportsDailyBudget": f"{MAX_DAILY_REQUESTS} (48 live + 18 stats + 29 external)"
 }, ensure_ascii=False))
