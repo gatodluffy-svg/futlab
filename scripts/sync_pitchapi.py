@@ -850,24 +850,34 @@ for tid, bucket in heatmap_by_team.items():
 # Perfis individuais recentes. Só agrega métricas padronizadas da API e normaliza por 90 minutos.
 # Não interpreta ausência de estatística como zero nem assume titularidade.
 def numeric_stat(obj, aliases):
-    if isinstance(obj, dict):
-        for key, value in obj.items():
-            normalized = str(key).lower().replace("_","").replace(" ","")
-            if normalized in aliases:
-                if isinstance(value, (int,float)) and not isinstance(value, bool):
-                    return float(value)
-                if isinstance(value, dict):
-                    for child in ("total","value","count"):
-                        candidate = value.get(child)
-                        if isinstance(candidate,(int,float)) and not isinstance(candidate,bool):
-                            return float(candidate)
-        for value in obj.values():
-            found = numeric_stat(value, aliases)
+    def as_number(value):
+        if isinstance(value,(int,float)) and not isinstance(value,bool):
+            return float(value)
+        if isinstance(value,dict):
+            for child in ("value","total","count"):
+                candidate=value.get(child)
+                if isinstance(candidate,(int,float)) and not isinstance(candidate,bool):
+                    return float(candidate)
+        return None
+    if isinstance(obj,dict):
+        stat_key=obj.get("key")
+        if stat_key is not None and str(stat_key).lower().replace("_","").replace(" ","") in aliases:
+            found=as_number(obj.get("value"))
             if found is not None:
                 return found
-    elif isinstance(obj, list):
+        for key,value in obj.items():
+            normalized=str(key).lower().replace("_","").replace(" ","")
+            if normalized in aliases:
+                found=as_number(value)
+                if found is not None:
+                    return found
+        for value in obj.values():
+            found=numeric_stat(value,aliases)
+            if found is not None:
+                return found
+    elif isinstance(obj,list):
         for value in obj:
-            found = numeric_stat(value, aliases)
+            found=numeric_stat(value,aliases)
             if found is not None:
                 return found
     return None
@@ -885,36 +895,74 @@ for rec in records.values():
     adv_rows = advanced_players.get("players", []) if isinstance(advanced_players,dict) else []
     raw_players = details.get("players") or []
     raw_by_id = {}
-    for row in raw_players if isinstance(raw_players,list) else []:
-        player = row.get("player") or {}
-        if player.get("id"):
-            raw_by_id[player["id"]] = row
+    for raw_row in raw_players if isinstance(raw_players,list) else []:
+        raw_player = raw_row.get("player") or {}
+        if raw_player.get("id"):
+            raw_by_id[raw_player["id"]] = raw_row
+
+    half_by_id = {}
+    for half_row in unwrap_list(details.get("playerHalves") or {}, "players"):
+        half_player = half_row.get("player") or {}
+        half_id = half_player.get("id")
+        if not half_id:
+            continue
+        half_team = half_row.get("team_id")
+        key = str(half_id)+":"+str(half_team or "")
+        half_bucket = half_by_id.setdefault(key,{})
+        for period in half_row.get("periods",[]) or []:
+            label = str(period.get("period") or "").lower()
+            stats = period.get("stats") or []
+            if label in ("firsthalf","first_half"):
+                half_bucket["firstHalfMinutes"] = numeric_stat(stats,{"minutes","minutesplayed"})
+                half_bucket["firstHalfGoals"] = numeric_stat(stats,{"goals"})
+                half_bucket["firstHalfAssists"] = numeric_stat(stats,{"assists"})
+                half_bucket["firstHalfXg"] = numeric_stat(stats,{"expectedgoals","xg"})
+            elif label in ("secondhalf","second_half"):
+                half_bucket["secondHalfMinutes"] = numeric_stat(stats,{"minutes","minutesplayed"})
+                half_bucket["secondHalfGoals"] = numeric_stat(stats,{"goals"})
+                half_bucket["secondHalfAssists"] = numeric_stat(stats,{"assists"})
+                half_bucket["secondHalfXg"] = numeric_stat(stats,{"expectedgoals","xg"})
+
     goals_by_id = {}
     for event in unwrap_list(details.get("events") or {}, "events"):
-        player = event.get("player") or {}
+        event_player = event.get("player") or {}
         event_type = str(event.get("event_type") or event.get("type") or "").lower()
-        if player.get("id") and event_type in ("goal","goal_scored") and not event.get("is_own_goal"):
-            goals_by_id[player["id"]] = goals_by_id.get(player["id"],0) + 1
+        if event_player.get("id") and event_type in ("goal","goal_scored") and not event.get("is_own_goal"):
+            pid=event_player["id"]
+            goals_by_id[pid] = goals_by_id.get(pid,0) + 1
+
     shots_by_id = {}
     for period in unwrap_list(details.get("shots") or {}, "periods"):
+        period_name=str(period.get("period") or "").lower()
         for shot in period.get("shots", []):
-            player = shot.get("player") or {}
-            pid = player.get("id")
+            shot_player = shot.get("player") or {}
+            pid = shot_player.get("id")
             if not pid:
                 continue
-            bucket = shots_by_id.setdefault(pid,{"xg":0.0,"shots":0,"onTarget":0})
-            bucket["xg"] += float(shot.get("expected_goals") or 0)
+            bucket = shots_by_id.setdefault(pid,{"xg":0.0,"shots":0,"onTarget":0,"firstHalfXg":0.0,"secondHalfXg":0.0})
+            xg_value=float(shot.get("expected_goals") or 0)
+            bucket["xg"] += xg_value
             bucket["shots"] += 1
             if shot.get("is_on_target") is True:
                 bucket["onTarget"] += 1
-    for row in adv_rows if isinstance(adv_rows,list) else []:
+            if period_name in ("firsthalf","first_half"):
+                bucket["firstHalfXg"] += xg_value
+            elif period_name in ("secondhalf","second_half"):
+                bucket["secondHalfXg"] += xg_value
+
+    rows_by_id = {}
+    for adv_row in adv_rows if isinstance(adv_rows,list) else []:
+        adv_player = adv_row.get("player") or {}
+        if adv_player.get("id"):
+            rows_by_id[adv_player["id"]] = adv_row
+    for pid, raw_row in raw_by_id.items():
+        rows_by_id.setdefault(pid,{"player":raw_row.get("player") or {},"team_id":raw_row.get("team_id")})
+
+    for pid, row in rows_by_id.items():
         player = row.get("player") or {}
-        pid = player.get("id")
-        if not pid:
-            continue
         raw = raw_by_id.get(pid) or {}
         raw_player = raw.get("player") or {}
-        raw_stats = raw.get("stats") or {}
+        raw_stats = raw.get("stats") or []
         minutes = row.get("minutes_played")
         if not isinstance(minutes,(int,float)):
             minutes = numeric_stat(raw_stats,{"minutes","minutesplayed","appearancesminutes"})
@@ -927,27 +975,30 @@ for rec in records.values():
         possession_value = row.get("possession_value") or {}
         goalkeeping = row.get("goalkeeping") or {}
         shot = shots_by_id.get(pid) or {}
+        team_id = row.get("team_id") or raw.get("team_id")
+        profile_key = str(pid) + ":" + str(team_id or "")
+        halves = half_by_id.get(profile_key,{})
         metrics = {
             "minutes":float(minutes),
-            "goals":goals_by_id.get(pid, numeric_stat(raw_stats,{"goals","goals_total"}) or 0),
+            "goals":goals_by_id.get(pid, numeric_stat(raw_stats,{"goals"}) or 0),
             "assists":numeric_stat(raw_stats,{"assists","goalassists"}) or 0,
-            "xg":shot.get("xg"),
-            "shots":shot.get("shots"),
-            "shotsOnTarget":shot.get("onTarget"),
-            "xag":creation.get("xag"),
+            "xg":shot.get("xg",numeric_stat(raw_stats,{"expectedgoals","xg"})),
+            "shots":shot.get("shots",numeric_stat(raw_stats,{"totalshots","shots"})),
+            "shotsOnTarget":shot.get("onTarget",numeric_stat(raw_stats,{"shotson target","shotson target"})),
+            "xag":creation.get("xag",numeric_stat(raw_stats,{"expectedassists","xa"})),
             "xgChain":creation.get("xg_chain"),
             "xgBuildup":creation.get("xg_buildup"),
             "sca":creation.get("sca"),
             "gca":creation.get("gca"),
-            "keyPasses":passing.get("key_passes"),
+            "keyPasses":passing.get("key_passes",numeric_stat(raw_stats,{"keypasses"})),
             "progressivePasses":passing.get("progressive_passes"),
             "progressiveCarries":carrying.get("progressive_carries"),
             "xt":possession_value.get("xt_total"),
             "vaep":possession_value.get("vaep_total"),
-            "tackles":defending.get("tackles"),
-            "interceptions":defending.get("interceptions"),
-            "aerialsWon":defending.get("aerials_won"),
-            "duelsWon":defending.get("duels_won"),
+            "tackles":defending.get("tackles",numeric_stat(raw_stats,{"tackles"})),
+            "interceptions":defending.get("interceptions",numeric_stat(raw_stats,{"interceptions"})),
+            "aerialsWon":defending.get("aerials_won",numeric_stat(raw_stats,{"aerialswon"})),
+            "duelsWon":defending.get("duels_won",numeric_stat(raw_stats,{"duelswon","duelwon"})),
             "claims":goalkeeping.get("claims"),
             "claimRate":goalkeeping.get("claim_rate"),
             "sweeperActions":goalkeeping.get("sweeper_actions"),
@@ -955,23 +1006,26 @@ for rec in records.values():
             "launches":goalkeeping.get("launches"),
             "launchPct":goalkeeping.get("launch_pct"),
             "averagePassLength":goalkeeping.get("avg_pass_length"),
-            "distributionAccuracy":goalkeeping.get("distribution_accuracy")
+            "distributionAccuracy":goalkeeping.get("distribution_accuracy"),
+            **halves
         }
-        profile_key = str(pid) + ":" + str(row.get("team_id") or "")
         profile = player_acc.setdefault(profile_key, {
             "id":pid,"name":player.get("name") or raw_player.get("name"),
             "imageUrl":raw_player.get("image_url") or player.get("image_url"),
             "positionId":raw_player.get("position_id") or player.get("position_id"),
-            "teamId":row.get("team_id"),"matches":0,"minutes":0.0,
-            "totals":{},"available":{}
+            "teamId":team_id,"matches":0,"minutes":0.0,
+            "totals":{},"available":{},"halves":{}
         })
         profile["matches"] += 1
         profile["minutes"] += float(minutes)
         for key,value in metrics.items():
             if key == "minutes" or not isinstance(value,(int,float)) or isinstance(value,bool):
                 continue
-            profile["totals"][key] = profile["totals"].get(key,0.0) + float(value)
-            profile["available"][key] = profile["available"].get(key,0) + 1
+            if key.startswith(("firstHalf","secondHalf")):
+                profile["halves"][key] = profile["halves"].get(key,0.0) + float(value)
+            else:
+                profile["totals"][key] = profile["totals"].get(key,0.0) + float(value)
+                profile["available"][key] = profile["available"].get(key,0) + 1
 
 player_profiles = {}
 for profile_key, profile in player_acc.items():
@@ -984,6 +1038,7 @@ for profile_key, profile in player_acc.items():
         "matches":profile["matches"],"minutes":round(minutes),
         "averageMinutes":round(minutes/profile["matches"],1) if profile["matches"] else None,
         "statsMatches":profile["available"],
+        "halves":{key:round(value,2) for key,value in profile["halves"].items()},
         "per90":{key:round(value/minutes*90,3) for key,value in totals.items() if minutes>0},
         "totals":{key:round(value,2) for key,value in totals.items()}
     }
