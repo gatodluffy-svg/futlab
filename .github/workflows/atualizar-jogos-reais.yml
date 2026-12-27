@@ -114,6 +114,11 @@ jobs:
           print(f"Guardados {len(matches)} jogos de {seasons_loaded} e {len(logos)} emblemas.")
           print("Jogos da época atual por liga:", current_counts)
           PY
+      - name: Validar sintaxe dos scripts e modelos
+        run: |
+          python3 -m py_compile scripts/sync_pitchapi.py scripts/backtest_pitchapi.py
+          node --check bets.js
+          node --check pitchapi.js
       - name: Sincronizar xG, remates e estatísticas avançadas PitchAPI
         env:
           PITCHAPI: ${{ secrets.PITCHAPI }}
