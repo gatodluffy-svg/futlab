@@ -4,6 +4,7 @@ on:
     paths:
       - 'tests/*.js'
       - 'tests/*.py'
+      - 'merge_live.py'
       - 'bets.js'
       - 'pitchapi.js'
       - 'index.html'
@@ -22,6 +23,7 @@ on:
     paths:
       - 'tests/*.js'
       - 'tests/*.py'
+      - 'merge_live.py'
       - 'pitchapi-baseline.json'
       - 'bets.js'
       - 'pitchapi.js'
