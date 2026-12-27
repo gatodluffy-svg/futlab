@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts.live_utils import in_match_window, mark_missing_live_matches, normalize_fixture_details, same_team, store_fixture_stats, with_calendar_names
+from scripts.live_utils import find_calendar_fixture, in_match_window, lineup_checkpoint, mark_missing_live_matches, normalize_fixture_details, same_team, store_fixture_stats, with_calendar_names
 from merge_live import merge_live_data
 from build_app_data import build_app_data
 
@@ -77,6 +77,31 @@ class LiveMatchingTests(unittest.TestCase):
         self.assertTrue(in_match_window([{"date": "2026-12-27T11:00:00Z"}], now))
         self.assertFalse(in_match_window([{"date": "2026-12-27T20:00:00Z"}], now))
 
+    def test_lineup_checkpoints_run_once_at_40_and_15_minutes(self):
+        import datetime
+        now = datetime.datetime(2026, 12, 27, 12, 0, tzinfo=datetime.timezone.utc)
+        start = now + datetime.timedelta(minutes=40)
+        checks = {}
+        self.assertEqual(lineup_checkpoint(start, now, checks), "40")
+        checks["40"] = {"at": now.isoformat()}
+        self.assertIsNone(lineup_checkpoint(start, now, checks))
+        fifteen = start - datetime.timedelta(minutes=25)
+        self.assertEqual(lineup_checkpoint(start, fifteen, checks), "15")
+        checks["15"] = {"at": fifteen.isoformat()}
+        self.assertIsNone(lineup_checkpoint(start, fifteen, checks))
+
+    def test_api_fixture_matching_checks_league_teams_and_kickoff(self):
+        fixture = {
+            "fixture": {"id": 123, "date": "2026-12-27T12:00:00Z"},
+            "league": {"id": 94},
+            "teams": {"home": {"name": "Santa Clara"}, "away": {"name": "Estrela da Amadora"}},
+        }
+        match = {"date": "2026-12-27T12:00:00Z", "home": "CD Santa Clara", "away": "CF Estrela da Amadora"}
+        self.assertEqual(find_calendar_fixture(match, [fixture], {94})["fixture"]["id"], 123)
+        self.assertIsNone(find_calendar_fixture(match, [fixture], {39}))
+        bad_time = {**match, "date": "2026-12-27T13:00:00Z"}
+        self.assertIsNone(find_calendar_fixture(bad_time, [fixture], {94}))
+
 
 class FixtureDetailsTests(unittest.TestCase):
     def test_lineups_and_player_ratings_are_normalized(self):
@@ -141,17 +166,24 @@ class LiveStateTests(unittest.TestCase):
 
 
 from scripts.api_quota import (
-    PROVIDER_DAILY_LIMIT, LIVE_FIXTURE_REQUESTS, LIVE_STATS_REQUESTS,
-    MAX_DAILY_REQUESTS, REQUESTS_HEADROOM,
+    PROVIDER_DAILY_LIMIT, AUTOMATION_DAILY_LIMIT, LIVE_FIXTURE_REQUESTS,
+    LINEUP_REQUESTS, SCHEDULE_REQUESTS, TEST_REQUESTS, MAX_DAILY_REQUESTS,
+    REQUESTS_HEADROOM, LIVE_INTERVAL_SECONDS,
 )
 
 class ApiQuotaTests(unittest.TestCase):
-    def test_live_only_budget_has_clear_headroom(self):
-        self.assertEqual(LIVE_FIXTURE_REQUESTS, 48)
-        self.assertEqual(LIVE_STATS_REQUESTS, 34)
-        self.assertEqual(MAX_DAILY_REQUESTS, 82)
-        self.assertEqual(REQUESTS_HEADROOM, 18)
-        self.assertLessEqual(MAX_DAILY_REQUESTS, PROVIDER_DAILY_LIMIT)
+    def test_hard_daily_budget_stays_below_provider_limit(self):
+        self.assertEqual(PROVIDER_DAILY_LIMIT, 100)
+        self.assertEqual(AUTOMATION_DAILY_LIMIT, 90)
+        self.assertEqual(LIVE_FIXTURE_REQUESTS, 50)
+        self.assertEqual(LINEUP_REQUESTS, 35)
+        self.assertEqual(SCHEDULE_REQUESTS, 2)
+        self.assertEqual(TEST_REQUESTS, 1)
+        self.assertEqual(MAX_DAILY_REQUESTS, 88)
+        self.assertEqual(REQUESTS_HEADROOM, 10)
+        self.assertEqual(LIVE_INTERVAL_SECONDS, 300)
+        self.assertLessEqual(MAX_DAILY_REQUESTS, AUTOMATION_DAILY_LIMIT)
+        self.assertLessEqual(AUTOMATION_DAILY_LIMIT, PROVIDER_DAILY_LIMIT)
 
 
 
@@ -166,8 +198,9 @@ class LiveMergeTests(unittest.TestCase):
                 "updatedAt": "2026-12-27T17:55:00+00:00"
             }}]
         }
-        merged = merge_live_data(target, source)
+        merged, lineups_merged = merge_live_data(target, source)
         self.assertEqual(merged, 1)
+        self.assertEqual(lineups_merged, 0)
         self.assertEqual(target["matches"][0]["hg"], 2)
         self.assertEqual(target["matches"][0]["ag"], 1)
         self.assertEqual(target["matches"][0]["live"]["homeScore"], 3)
@@ -182,9 +215,36 @@ class LiveMergeTests(unittest.TestCase):
             "status": "1H", "homeScore": 1, "awayScore": 0,
             "updatedAt": "2026-12-27T17:00:00+00:00"
         }}]}
-        self.assertEqual(merge_live_data(target, source), 0)
+        self.assertEqual(merge_live_data(target, source), (0, 0))
         self.assertEqual(target["matches"][0]["live"]["homeScore"], 4)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+class LineupMergeTests(unittest.TestCase):
+    def test_preserves_new_pre_match_lineups_across_calendar_refresh(self):
+        target = {"matches": [{"id": "42", "status": "TIMED"}]}
+        source = {"matches": [{
+            "id": "42",
+            "lineupsUpdatedAt": "2026-12-27T17:20:00+00:00",
+            "lineups": [{"side": "home", "formation": "4-3-3"}],
+        }]}
+        merged, lineups_merged = merge_live_data(target, source)
+        self.assertEqual((merged, lineups_merged), (0, 1))
+        self.assertEqual(target["matches"][0]["lineups"][0]["formation"], "4-3-3")
+
+    def test_does_not_replace_newer_lineups_with_older_data(self):
+        target = {"matches": [{
+            "id": "42",
+            "lineupsUpdatedAt": "2026-12-27T17:30:00+00:00",
+            "lineups": [{"side": "home", "formation": "4-2-3-1"}],
+        }]}
+        source = {"matches": [{
+            "id": "42",
+            "lineupsUpdatedAt": "2026-12-27T17:20:00+00:00",
+            "lineups": [{"side": "home", "formation": "4-3-3"}],
+        }]}
+        merged, lineups_merged = merge_live_data(target, source)
+        self.assertEqual((merged, lineups_merged), (0, 0))
+        self.assertEqual(target["matches"][0]["lineups"][0]["formation"], "4-2-3-1")
