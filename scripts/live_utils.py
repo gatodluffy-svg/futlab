@@ -79,3 +79,117 @@ def with_calendar_names(rows, match, live_home, live_away):
     """Cópia das linhas com o nome da equipa tal como aparece no calendário."""
     names = {live_home: match.get("home"), live_away: match.get("away")}
     return [{**row, "team": names.get(row.get("team"), row.get("team"))} for row in rows or []]
+
+
+def _calendar_side(api_team_name, match, live_home, live_away):
+    if same_team(api_team_name, live_home):
+        return "home", match.get("home")
+    if same_team(api_team_name, live_away):
+        return "away", match.get("away")
+    return None, api_team_name
+
+
+def _rating(value):
+    try:
+        number = float(value)
+        return number if 0 <= number <= 10 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def normalize_fixture_details(details, match, live_home, live_away):
+    """Normaliza a resposta de /fixtures?id para o formato público do FutLab."""
+    details = details if isinstance(details, dict) else {}
+    stats = []
+    for team_row in details.get("statistics") or []:
+        api_name = (team_row.get("team") or {}).get("name")
+        _, calendar_name = _calendar_side(api_name, match, live_home, live_away)
+        values = {"team": calendar_name}
+        for item in team_row.get("statistics") or []:
+            kind = str(item.get("type") or "").lower()
+            value = item.get("value")
+            if isinstance(value, str) and value.endswith("%"):
+                value = value[:-1]
+            try:
+                value = float(value) if value is not None else None
+            except (TypeError, ValueError):
+                value = None
+            if "corner" in kind:
+                values["corners"] = value
+            elif "total shots" in kind:
+                values["shotsTotal"] = value
+            elif "shots on goal" in kind:
+                values["shotsOnTarget"] = value
+            elif "possession" in kind:
+                values["possession"] = value
+            elif "yellow cards" in kind:
+                values["yellowCards"] = value
+            elif "red cards" in kind:
+                values["redCards"] = value
+        stats.append(values)
+
+    player_ratings = []
+    ratings_by_id = {}
+    for team_row in details.get("players") or []:
+        api_name = (team_row.get("team") or {}).get("name")
+        _, calendar_name = _calendar_side(api_name, match, live_home, live_away)
+        for player_row in team_row.get("players") or []:
+            player = player_row.get("player") or {}
+            performance = (player_row.get("statistics") or [{}])[0]
+            games = performance.get("games") or {}
+            entry = {
+                "id": player.get("id"),
+                "name": player.get("name"),
+                "team": calendar_name,
+                "number": games.get("number"),
+                "position": games.get("position"),
+                "minutes": games.get("minutes"),
+                "rating": _rating(games.get("rating")),
+                "substitute": games.get("substitute"),
+            }
+            if entry["id"] is not None:
+                ratings_by_id[str(entry["id"])] = entry
+            player_ratings.append(entry)
+
+    lineups = []
+    for lineup_row in details.get("lineups") or []:
+        team = lineup_row.get("team") or {}
+        side, calendar_name = _calendar_side(team.get("name"), match, live_home, live_away)
+        if side is None:
+            continue
+
+        def lineup_players(key):
+            result = []
+            for row in lineup_row.get(key) or []:
+                player = dict(row.get("player") or {})
+                rating = ratings_by_id.get(str(player.get("id")), {})
+                result.append({
+                    "id": player.get("id"),
+                    "name": player.get("name"),
+                    "number": player.get("number"),
+                    "position": player.get("pos"),
+                    "grid": player.get("grid"),
+                    "rating": rating.get("rating"),
+                    "minutes": rating.get("minutes"),
+                    "substitute": rating.get("substitute"),
+                })
+            return result
+
+        coach = lineup_row.get("coach") or {}
+        lineups.append({
+            "side": side,
+            "team": calendar_name,
+            "teamId": team.get("id"),
+            "logo": team.get("logo"),
+            "colors": team.get("colors"),
+            "formation": lineup_row.get("formation"),
+            "coach": coach.get("name"),
+            "startXI": lineup_players("startXI"),
+            "substitutes": lineup_players("substitutes"),
+        })
+
+    return {
+        "stats": stats,
+        "lineups": lineups,
+        "players": player_ratings,
+    }
