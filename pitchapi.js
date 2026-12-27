@@ -61,7 +61,7 @@ const norm=s=>{
           first.textContent="1.ª parte: xG "+fmt(t.xgFirstHalfFor)+" / xGA "+fmt(t.xgFirstHalfAgainst)+" ("+(t.firstHalfMatches||0)+" jogos com dados)";
           const rest=document.createElement("small");
           const restDays=fixture?daysBetween(fixture.time_utc,t.lastPlayed):null;
-          rest.textContent=restDays===null?"Descanso: indisponível":"Descanso observado: "+restDays.toFixed(1)+" dias (competições cobertas)";
+          rest.textContent=restDays===null?"Descanso: indisponível":"Descanso observado: "+restDays.toFixed(1)+" dias · jogos nos últimos 14 dias: "+(t.gamesLast14Days??"—");
           const territory=document.createElement("small");
           territory.textContent="Posse "+fmt(t.possession)+"% · controlo do último terço "+fmt(t.fieldTilt)+"% · entradas no último terço "+fmt(t.finalThirdEntries)+"/jogo · entradas na área "+fmt(t.boxEntries)+"/jogo";
           const passing=document.createElement("small");
@@ -111,7 +111,7 @@ const norm=s=>{
         };
         const has=(v)=>v!==null&&v!==undefined&&Number.isFinite(Number(v));
         const teamCoverage=t=>{
-          if(!t)return {coverage:0,robustness:0,available:0,total:9,xg:0};
+          if(!t)return {coverage:0,robustness:0,available:0,total:15,xg:0};
           const checks=[
             (t.matches||0)>=3,
             has(t.goalsFor)&&has(t.goalsAgainst),
@@ -221,6 +221,12 @@ const norm=s=>{
       const refereeRow=document.createElement("small");
       refereeRow.textContent="Árbitro: "+(referee||"não indicado pela API")+". Estádio: "+(stadium||"não indicado pela API")+(city?" · "+city:"")+".";
       contextBody.appendChild(refereeRow);
+      const profile=context.refereeProfile;
+      const profileRow=document.createElement("small");
+      profileRow.textContent=profile
+        ?"Perfil do árbitro (amostra de "+profile.matches+" jogos): "+profile.avgYellowCards+" amarelos/jogo · "+profile.avgRedCards+" vermelhos/jogo · "+profile.penaltiesPerMatch+" penáltis/jogo."
+        :"Perfil disciplinar do árbitro: sem amostra histórica suficiente/disponível.";
+      contextBody.appendChild(profileRow);
       const h2h=context.h2h||{};
       let h2hRows=[];
       if(Array.isArray(h2h))h2hRows=h2h;
