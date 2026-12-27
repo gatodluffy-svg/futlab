@@ -3,6 +3,7 @@ from pathlib import Path
 
 DATA_PATH = Path("pitchapi-data.json")
 API_FOOTBALL_KEY = os.environ.get("APIFOOTBALL_KEY", "").strip()
+API_FOOTBALL_DISABLED = False
 API_FOOTBALL_BASE = "https://v3.football.api-sports.io"
 OPEN_METEO_GEO = "https://geocoding-api.open-meteo.com/v1/search"
 OPEN_METEO_FORECAST = "https://api.open-meteo.com/v1/forecast"
@@ -65,7 +66,8 @@ def get_json(url, headers=None, timeout=25):
         return json.loads(response.read().decode("utf-8"))
 
 def api_football(endpoint, params):
-    if not API_FOOTBALL_KEY:
+    global API_FOOTBALL_DISABLED
+    if not API_FOOTBALL_KEY or API_FOOTBALL_DISABLED:
         return None
     url = API_FOOTBALL_BASE + "/" + endpoint.lstrip("/") + "?" + urllib.parse.urlencode(params)
     headers = {"x-apisports-key": API_FOOTBALL_KEY, "Accept": "application/json", "User-Agent": "FutLab/1.0"}
@@ -77,8 +79,14 @@ def api_football(endpoint, params):
                 return None
             return payload.get("response") or []
         except urllib.error.HTTPError as exc:
-            if exc.code == 429 or 500 <= exc.code < 600:
-                time.sleep(max(5, int(exc.headers.get("Retry-After", "10"))) * (attempt + 1))
+            if exc.code in (401,403,429):
+                API_FOOTBALL_DISABLED = True
+                if "api_cache" in globals():
+                    api_cache["blockedUntil"] = (NOW + datetime.timedelta(hours=12)).isoformat()
+                print("API-Football", endpoint, "HTTP", exc.code, "- integração suspensa temporariamente para proteger a quota.")
+                return None
+            if 500 <= exc.code < 600:
+                time.sleep(5 * (attempt + 1))
                 continue
             print("API-Football", endpoint, "HTTP", exc.code)
             return None
@@ -139,6 +147,10 @@ upcoming.sort(key=lambda item: item[0])
 if not API_FOOTBALL_KEY:
     print("APIFOOTBALL_KEY não configurada: lesões, odds e previsões externas ficam desativadas.")
     print("A integração Open-Meteo também aguarda a cidade do estádio devolvida pelo fornecedor de fixtures.")
+    raise SystemExit(0)
+blocked_until = parse_dt(api_cache.get("blockedUntil"))
+if blocked_until and NOW < blocked_until:
+    print("API-Football em pausa até", blocked_until.isoformat(), "para respeitar autenticação/limites.")
     raise SystemExit(0)
 
 # 1) Fixtures API-Football: seis chamadas por dia, uma por competição, para
@@ -235,12 +247,18 @@ for dt, mid, match in upcoming:
         for field, endpoint in (("odds","odds"),("prediction","predictions")):
             fetched = external.get(field + "FetchedAt")
             last = parse_dt(fetched) if fetched else None
+            retry_after = parse_dt(external.get(field + "RetryAfter"))
             if last and (NOW-last).total_seconds() < 24*3600:
+                continue
+            if retry_after and NOW < retry_after:
                 continue
             result = api_football(endpoint, {"fixture": fixture_id})
             if result is not None:
                 external[field] = result
                 external[field + "FetchedAt"] = NOW.isoformat()
+                external.pop(field + "RetryAfter", None)
+            else:
+                external[field + "RetryAfter"] = (NOW + datetime.timedelta(hours=6)).isoformat()
             time.sleep(0.15)
 
     # 4) Weather by the venue city. Open-Meteo needs a place coordinate; it is
