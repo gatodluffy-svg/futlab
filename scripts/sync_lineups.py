@@ -80,7 +80,7 @@ def update_history(history, matches):
     for m in matches:
         for key in ("home_team", "away_team"):
             tid = m[key]["id"]
-            if history.get(tid, {}).get("checked") != today:
+            if history.get(tid, {}).get("checked") not in (today, f"{today}T{now().hour}"):
                 need[tid] = m.get("league")
     if not need:
         return
@@ -99,9 +99,15 @@ def update_history(history, matches):
             raw = seen[f["id"]] or {}
             which = "home" if (f.get("home_team") or {}).get("id") == tid else "away"
             starters = side(raw.get(which))["starters"]
+            if len(starters) != 11:
+                print(f"  histórico {tid} {f['id']} {f['time_utc'][:10]}: {len(starters)} titulares; "
+                      f"campos={sorted((raw.get(which) or {}).keys())}")
             if len(starters) == 11:
                 games.append({"id": f["id"], "date": f["time_utc"], "starters": [[p["id"], p["name"]] for p in starters]})
-        history[tid] = {"checked": today if mine else None, "games": games}
+        if len(games) < 3:
+            print(f"  histórico {tid}: {len(mine)} jogos terminados, {len(games)} com onze")
+        # sem dados suficientes, volta a tentar no ciclo seguinte à próxima hora
+        history[tid] = {"checked": today if len(games) >= 3 else f"{today}T{now().hour}", "games": games}
 
 def regulars(entry):
     """Titulares em pelo menos 60% dos jogos recentes (mínimo de 3 jogos)."""
