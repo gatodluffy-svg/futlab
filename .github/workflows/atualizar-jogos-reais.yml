@@ -16,39 +16,8 @@ jobs:
     steps:
       - name: Obter repositório
         uses: actions/checkout@v4
-      - name: Restaurar cache persistente PitchAPI
-        uses: actions/cache/restore@v4
-        with:
-          path: pitchapi-data.json
-          key: pitchapi-data-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
-          restore-keys: |
-            pitchapi-data-${{ runner.os }}-${{ github.ref_name }}-
-      - name: Recuperar histórico da cache PitchAPI se necessário
-        run: |
-          python3 - <<'PY'
-          import json, subprocess
-          from pathlib import Path
-          cache = Path("pitchapi-data.json")
-          def complete():
-              try:
-                  data = json.loads(cache.read_text(encoding="utf-8"))
-                  return (len(data.get("matches") or {}) >= 500
-                          and len(data.get("teams") or {}) >= 100)
-              except Exception:
-                  return False
-          if not complete():
-              legacy = "d7687bb5e31764ca3cc05b40662f211c449dad6d"
-              print("Cache incompleta; recuperar a última cache histórica do repositório.")
-              subprocess.run(["git", "fetch", "--no-tags", "--depth=1", "origin", legacy], check=True)
-              with cache.open("wb") as output:
-                  subprocess.run(["git", "show", f"{legacy}:pitchapi-data.json"], stdout=output, check=True)
-          data = json.loads(cache.read_text(encoding="utf-8"))
-          counts = (len(data.get("matches") or {}), len(data.get("teams") or {}))
-          if counts[0] < 500 or counts[1] < 100:
-              raise SystemExit(f"Cache PitchAPI histórica incompleta após recuperação: {counts}")
-          print(f"Cache PitchAPI histórica pronta: {counts[0]} jogos, {counts[1]} equipas.")
-          PY
       - name: Buscar época atual, histórico anterior e emblemas
+
         env:
           TOKEN: ${{ secrets.FOOTBALL_DATA_TOKEN }}
         run: |
@@ -180,36 +149,17 @@ jobs:
           PY
       - name: Validar sintaxe dos scripts e modelos
         run: |
-          python3 -m py_compile scripts/sync_pitchapi.py scripts/pitchapi_utils.py scripts/backtest_pitchapi.py scripts/backtest_historical.py build_app_data.py
+          python3 -m py_compile scripts/backtest_historical.py
           node --check bets.js
-          node --check pitchapi.js
           node --check sw.js
           node --check freshness.js
           python3 scripts/validate_frontend.py
-      - name: Sincronizar xG, remates e estatísticas avançadas PitchAPI
-        env:
-          PITCHAPI: ${{ secrets.PITCHAPI }}
-        run: python3 scripts/sync_pitchapi.py
-      - name: Guardar cache persistente PitchAPI
-        uses: actions/cache/save@v4
-        with:
-          path: pitchapi-data.json
-          key: pitchapi-data-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
-      - name: Construir snapshot compacto usado pela aplicação
-        run: python3 build_app_data.py
-      - name: Validar integridade dos dados sincronizados
-        run: python3 scripts/validate_data.py --strict
-      - name: Avaliar baselines walk-forward (PitchAPI e histórico de resultados)
-        run: |
-          python3 scripts/backtest_pitchapi.py
-          python3 scripts/backtest_historical.py
+      - name: Avaliar baseline histórico
+        run: python3 scripts/backtest_historical.py
       - name: Guardar dados mantendo atualizações live concorrentes
+
         run: |
           cp data.json /tmp/futlab-data.json
-          cp pitchapi-leagues.json /tmp/futlab-pitchapi-leagues.json
-          cp pitchapi-backtest.json /tmp/futlab-pitchapi-backtest.json
-          cp pitchapi-baseline.json /tmp/futlab-pitchapi-baseline.json
-          cp pitchapi-app.json /tmp/futlab-pitchapi-app.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for attempt in 1 2 3; do
@@ -218,16 +168,12 @@ jobs:
             cp data.json /tmp/futlab-main-data.json
             cp /tmp/futlab-data.json data.json
             python3 merge_live.py data.json /tmp/futlab-main-data.json
-            cp /tmp/futlab-pitchapi-leagues.json pitchapi-leagues.json
-            cp /tmp/futlab-pitchapi-backtest.json pitchapi-backtest.json
-            cp /tmp/futlab-pitchapi-baseline.json pitchapi-baseline.json
-            cp /tmp/futlab-pitchapi-app.json pitchapi-app.json
-            git add data.json pitchapi-leagues.json pitchapi-backtest.json pitchapi-baseline.json pitchapi-app.json
+            git add data.json pitchapi-backtest.json
             if git diff --cached --quiet; then
               echo "Os dados não mudaram; nada para publicar."
               exit 0
             fi
-            git commit -m "Atualizar jogos reais e estatísticas avançadas PitchAPI"
+            git commit -m "Atualizar jogos reais e baseline histórico"
             if git push; then
               echo "Dados atualizados publicados no attempt $attempt."
               exit 0
