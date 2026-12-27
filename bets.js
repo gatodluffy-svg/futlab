@@ -36,10 +36,16 @@ function statsModel(match,p){
  if(!h||!a||!finite(h.xgFor)||!finite(a.xgFor)||!finite(h.xgAgainst)||!finite(a.xgAgainst)||(h.xgMatches||0)<3||(a.xgMatches||0)<3)return null;
  const hVenue=h.home&&h.home.xgMatches>=2?h.home:null;
  const aVenue=a.away&&a.away.xgMatches>=2?a.away:null;
- const hAttack=hVenue&&finite(hVenue.xgFor)?hVenue.xgFor:(finite(h.xgForRecent)?h.xgForRecent:h.xgFor);
- const aDef=aVenue&&finite(aVenue.xgAgainst)?aVenue.xgAgainst:(finite(a.xgAgainstRecent)?a.xgAgainstRecent:a.xgAgainst);
- const aAttack=aVenue&&finite(aVenue.xgFor)?aVenue.xgFor:(finite(a.xgForRecent)?a.xgForRecent:a.xgFor);
- const hDef=hVenue&&finite(hVenue.xgAgainst)?hVenue.xgAgainst:(finite(h.xgAgainstRecent)?h.xgAgainstRecent:h.xgAgainst);
+ const hAttackBase=hVenue&&finite(hVenue.xgFor)?hVenue.xgFor:(finite(h.xgForRecent)?h.xgForRecent:h.xgFor);
+ const aDefBase=aVenue&&finite(aVenue.xgAgainst)?aVenue.xgAgainst:(finite(a.xgAgainstRecent)?a.xgAgainstRecent:a.xgAgainst);
+ const aAttackBase=aVenue&&finite(aVenue.xgFor)?aVenue.xgFor:(finite(a.xgForRecent)?a.xgForRecent:a.xgFor);
+ const hDefBase=hVenue&&finite(hVenue.xgAgainst)?hVenue.xgAgainst:(finite(h.xgAgainstRecent)?h.xgAgainstRecent:h.xgAgainst);
+ // Exclui parte do xG de penáltis para não deixar poucos penáltis recentes dominar a estimativa.
+ const blendNonPenalty=(base,npxg)=>finite(base)&&finite(npxg)?base*.8+npxg*.2:base;
+ const hAttack=blendNonPenalty(hAttackBase,h.npxgForRecent);
+ const aDef=blendNonPenalty(aDefBase,a.npxgAgainstRecent);
+ const aAttack=blendNonPenalty(aAttackBase,a.npxgForRecent);
+ const hDef=blendNonPenalty(hDefBase,h.npxgAgainstRecent);
  if(!finite(hAttack)||!finite(aAttack)||!finite(aDef)||!finite(hDef))return null;
  // xGOT modera a qualidade da finalização, com um limite para não sobrevalorizar amostras pequenas.
  const ratio=(got,xg)=>finite(got)&&finite(xg)&&xg>.15?clamp(got/xg,.75,1.25):1;
