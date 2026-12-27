@@ -20,7 +20,6 @@ function lineups(overrides = {}) {
     updatedAt: recent(80),
     lastCheckedAt: recent(12),
     matches: {},
-    history: { team1: { games: [{ id: "m1" }] }, team2: { games: [] } },
     ...overrides
   };
 }
