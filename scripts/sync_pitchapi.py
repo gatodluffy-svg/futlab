@@ -21,7 +21,6 @@ CUTOFF = TODAY - datetime.timedelta(days=240)
 MAX_ENRICH = 50
 MAX_PLAYER_ENRICH = 15
 PLAYER_LOOKBACK_DAYS = 60
-MAX_LINEUPS = 20
 MAX_CONTEXT = 40
 DELAY = 0.35
 CACHE_PATH = Path("pitchapi-data.json")
@@ -229,7 +228,6 @@ for dt, m in upcoming:
             "status": m.get("status"), "score_home": None, "score_away": None,
             "details": old.get("details", {}), "context": context,
             "lastFetched": old.get("lastFetched"),
-            "lineupFetched": old.get("lineupFetched")
         }
         context_updates += 1
     except Exception as exc:
@@ -360,36 +358,6 @@ for dt, m in finished:
         "playerDetailsRetry": player_details_failed,
     }
     player_updates += 1
-
-# Confirmed/predicted lineups for near-term fixtures; keep the API's confirmed flag.
-lineup_updates = 0
-for dt, m in upcoming:
-    mid = m["id"]
-    old = records.get(mid, {})
-    last = old.get("lineupFetched")
-    if last:
-        try:
-            if (TODAY - datetime.datetime.fromisoformat(last.replace("Z","+00:00"))).total_seconds() < 21600:
-                continue
-        except Exception:
-            pass
-    if lineup_updates >= MAX_LINEUPS:
-        break
-    try:
-        lineup = api(f"/matches/{mid}/lineups", optional=True)
-        records[mid] = {
-            "id": mid, "league": m.get("_futlab_league"),
-            "season": m.get("_futlab_season"), "time_utc": m.get("time_utc"),
-            "home_team": m.get("home_team"), "away_team": m.get("away_team"),
-            "status": m.get("status"), "score_home": None, "score_away": None,
-            "details": {**old.get("details", {}), "lineups": lineup},
-            "context": old.get("context", {}),
-            "lastFetched": old.get("lastFetched"), "lineupFetched": TODAY.isoformat()
-        }
-        lineup_updates += 1
-    except Exception as exc:
-        errors += 1
-        print(f"Falha alinhamentos {mid}: {exc}")
 
 # Build rolling team indicators from shot-level xG, retaining the ten latest matches.
 team_games = {}
@@ -1215,6 +1183,7 @@ for dt, fixture in upcoming:
 
 # Remove obsolete cached fields from integrations no longer used by FutLab.
 for rec in records.values():
+    rec.pop("lineupFetched", None)
     ctx = rec.get("context") or {}
     ctx.pop("apiFootball", None)
     ctx.pop("weather", None)
@@ -1226,8 +1195,8 @@ out = {
     "standings":tables, "refereeProfiles":referee_profiles, "playerProfiles":player_profiles,
     "enrichedMatches":sum(1 for x in records.values() if (x.get("details") or {}).get("shots")),
     "teamCount":len(teams), "teams":teams, "matches":records,
-    "lastRun":{"enriched":updated,"playerDetails":player_updates,"lineups":lineup_updates,"context":context_updates,"optionalErrors":errors,
-               "finishedCandidates":len(finished),"upcomingCandidates":len(upcoming),"lineupLimit":MAX_LINEUPS,"enrichLimit":MAX_ENRICH,"playerEnrichLimit":MAX_PLAYER_ENRICH,"playerLookbackDays":PLAYER_LOOKBACK_DAYS}
+    "lastRun":{"enriched":updated,"playerDetails":player_updates,"context":context_updates,"optionalErrors":errors,
+               "finishedCandidates":len(finished),"upcomingCandidates":len(upcoming),"enrichLimit":MAX_ENRICH,"playerEnrichLimit":MAX_PLAYER_ENRICH,"playerLookbackDays":PLAYER_LOOKBACK_DAYS}
 }
 atomic_json(CACHE_PATH, out)
 print(json.dumps(out["lastRun"], ensure_ascii=False))
