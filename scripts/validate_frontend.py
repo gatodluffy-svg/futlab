@@ -23,7 +23,7 @@ class ScriptCollector(HTMLParser):
                 self.blocks.append(block)
             self.current = None
 
-for filename in ("data.json","pitchapi-data.json","pitchapi-leagues.json","pitchapi-backtest.json","pitchapi-baseline.json","manifest.webmanifest"):
+for filename in ("data.json","pitchapi-data.json","pitchapi-app.json","pitchapi-leagues.json","pitchapi-backtest.json","pitchapi-baseline.json","manifest.webmanifest"):
     path = ROOT / filename
     if path.exists():
         json.loads(path.read_text(encoding="utf-8"))
@@ -47,7 +47,7 @@ if pitch_path.exists():
         assert profile.get("minutes",0) >= 0
         assert profile.get("matches",0) >= 0
 
-for filename in ("bets.js","pitchapi.js","sw.js"):
+for filename in ("bets.js","pitchapi.js","sw.js","freshness.js"):
     subprocess.run(["node","--check",filename],check=True)
 
 collector = ScriptCollector()

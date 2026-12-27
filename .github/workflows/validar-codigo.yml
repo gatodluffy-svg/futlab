@@ -16,15 +16,23 @@ on:
       - 'lineups.json'
       - 'pitchapi-backtest.json'
       - 'pitchapi-baseline.json'
+      - 'pitchapi-app.json'
+      - 'build_app_data.py'
+      - 'scripts/pitchapi_utils.py'
       - '.github/workflows/validar-codigo.yml'
       - '.github/workflows/live-scores.yml'
       - '.github/workflows/atualizar-jogos-reais.yml'
+      - '.github/workflows/backtest-validation.yml'
+      - '.github/workflows/onzes.yml'
   pull_request:
     paths:
       - 'tests/*.js'
       - 'tests/*.py'
       - 'merge_live.py'
       - 'pitchapi-baseline.json'
+      - 'pitchapi-app.json'
+      - 'build_app_data.py'
+      - 'scripts/pitchapi_utils.py'
       - 'bets.js'
       - 'pitchapi.js'
       - 'index.html'
@@ -40,7 +48,7 @@ jobs:
       - name: Obter código
         uses: actions/checkout@v4
       - name: Validar Python
-        run: python3 -m py_compile merge_live.py scripts/*.py
+        run: python3 -m py_compile merge_live.py scripts/*.py build_app_data.py
       - name: Testes unitários Python
         run: python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Validar JavaScript

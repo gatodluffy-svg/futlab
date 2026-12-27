@@ -29,7 +29,17 @@ def api(path):
         time.sleep(0.2)
         return data
     except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            try:
+                wait = int(exc.headers.get("Retry-After", "120"))
+            except (TypeError, ValueError):
+                wait = 120
+            wait = max(60, min(wait, 3600))
+            print(f"PitchAPI {path}: HTTP 429; a respeitar Retry-After durante {wait}s.")
+            time.sleep(wait)
+            return None
         if exc.code in (400, 403, 404, 422):
+            print(f"PitchAPI {path}: HTTP {exc.code}; endpoint sem resposta utilizável.")
             return None
         print(f"PitchAPI {path}: HTTP {exc.code}")
     except Exception as exc:
@@ -154,9 +164,17 @@ def run_once():
             matches[mid] = entry
     keep = {m[k]["id"] for m in window for k in ("home_team", "away_team")}
     history = {k: v for k, v in history.items() if k in keep}
-    out = {"source": "PitchAPI", "updatedAt": t.isoformat(), "matches": matches, "history": history}
+    out = {
+        "source": "PitchAPI",
+        "updatedAt": t.isoformat(),
+        "lastCheckedAt": t.isoformat(),
+        "matches": matches,
+        "history": history
+    }
     changed = signature(out) != before
-    if changed:
+    previous_check = parse(data.get("lastCheckedAt") or data.get("updatedAt")) if (data.get("lastCheckedAt") or data.get("updatedAt")) else None
+    heartbeat_due = not previous_check or (t - previous_check) >= dt.timedelta(minutes=15)
+    if changed or heartbeat_due:
         OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     pending = [parse(m["time_utc"]) - t for m in fixtures_from_cache()
                if -HOT_AFTER <= parse(m["time_utc"]) - t <= HOT_BEFORE
