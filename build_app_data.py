@@ -13,6 +13,29 @@ for key, m in data["matches"].items():
     matches[key] = slim
 app = {k: data.get(k) for k in ("source", "updatedAt", "teams", "playerProfiles")}
 app["matches"] = matches
+providers = data.get("providers") or {}
+api_status = providers.get("apiFootball") or {}
+weather_status = providers.get("openMeteo") or {}
+mapped_upcoming = sum(
+    1 for match in matches.values()
+    if ((match.get("context") or {}).get("apiFootball") or {}).get("fixtureId")
+)
+app["providerStatus"] = {
+    "apiFootball": {
+        "fixturesStatus": api_status.get("fixturesStatus", "not_checked"),
+        "fixturesFetchedDate": api_status.get("fixturesFetchedDate"),
+        "fixturesAttemptedAt": api_status.get("fixturesAttemptedAt"),
+        "lastSuccessAt": api_status.get("lastSuccessAt"),
+        "callsToday": api_status.get("apiCallsToday", 0),
+        "quotaDate": api_status.get("quotaDate"),
+        "mappedUpcoming": mapped_upcoming,
+        "injuriesStatus": api_status.get("injuriesStatus", "not_checked"),
+    },
+    "openMeteo": {
+        "geocodedPlaces": len(weather_status.get("places") or {}),
+        "forecastPlaces": len(weather_status.get("forecasts") or {}),
+    },
+}
 text = json.dumps(app, ensure_ascii=False, separators=(",", ":"))
 Path("pitchapi-app.json").write_text(text, encoding="utf-8")
 print(f"pitchapi-app.json: {len(text.encode()) / 1e6:.1f} MB, {len(matches)} jogos por disputar")
