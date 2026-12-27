@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Sync live scores from API-Sports with a persistent daily cache and quota cap."""
-import datetime, json, os, re, tempfile, unicodedata, urllib.request
+import datetime, json, os, tempfile, urllib.request
 from pathlib import Path
-from live_utils import mark_missing_live_matches, store_fixture_stats
+from live_utils import LEAGUE_IDS, in_match_window, mark_missing_live_matches, same_team, store_fixture_stats
 from api_quota import LIVE_FIXTURE_REQUESTS, LIVE_STATS_REQUESTS, MAX_DAILY_REQUESTS, REQUESTS_HEADROOM
 from urllib.parse import urlencode
 
@@ -12,18 +12,11 @@ DATA_PATH = Path("data.json")
 CACHE_PATH = Path("api-sports-live-cache.json")
 LIVE_DAILY_LIMIT = LIVE_FIXTURE_REQUESTS
 STATS_DAILY_LIMIT = LIVE_STATS_REQUESTS
-LIVE_TTL_SECONDS = 25 * 60
+LIVE_TTL_SECONDS = 12 * 60
 STATS_TTL_SECONDS = 25 * 60
 UTC = datetime.timezone.utc
 NOW = datetime.datetime.now(UTC)
 TODAY = NOW.date().isoformat()
-
-def norm(value):
-    value = unicodedata.normalize("NFKD", str(value or ""))
-    value = "".join(c for c in value if not unicodedata.combining(c)).lower()
-    value = re.sub(r"\b(football club|soccer club|fc|afc|cf|sc|club)\b", " ", value)
-    value = re.sub(r"[^a-z0-9]+", " ", value)
-    return re.sub(r"\s+", " ", value).strip()
 
 def parse_dt(value):
     try:
@@ -106,6 +99,9 @@ live_fetched_this_run = False
 if last_live_attempt and (NOW-last_live_attempt).total_seconds() < LIVE_TTL_SECONDS:
     live_rows = cache.get("liveRows") or []
     print("Live fixtures: cache válido, sem pedido à API.")
+elif not in_match_window(data["matches"], NOW):
+    live_rows = []
+    print("Sem jogos das 6 ligas nesta hora; nenhum pedido à API.")
 elif int(cache.get("liveCalls", 0)) >= LIVE_DAILY_LIMIT:
     live_rows = cache.get("liveRows") or []
     print("Teto diário de fixtures live atingido; reutilizado cache.")
@@ -148,10 +144,13 @@ for row in sorted(live_rows, key=stats_priority):
         "type": event.get("type"), "detail": event.get("detail")
     } for event in row.get("events") or []]
     for match in data["matches"]:
-        if norm(match.get("home")) != norm(home.get("name")) or norm(match.get("away")) != norm(away.get("name")):
+        league_id = (row.get("league") or {}).get("id")
+        if league_id is not None and league_id not in LEAGUE_IDS:
+            break
+        if not same_team(match.get("home"), home.get("name")) or not same_team(match.get("away"), away.get("name")):
             continue
         match_dt = parse_dt(match.get("date"))
-        if kickoff and match_dt and abs((kickoff-match_dt).total_seconds()) > 6*3600:
+        if not kickoff or not match_dt or abs((kickoff-match_dt).total_seconds()) > 20*60:
             continue
         fixture_id = str(fixture.get("id") or "")
         stats_cache = cache["fixtureStats"].get(fixture_id) or {}

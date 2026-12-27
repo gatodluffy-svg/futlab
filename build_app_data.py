@@ -40,7 +40,12 @@ def build_app_data(data, lineups_data=None):
         }
         matches[key] = slim
 
-    app = {key: data.get(key) for key in ("source", "updatedAt", "teams")}
+    app = {key: data.get(key) for key in ("source", "updatedAt")}
+    # "sample" é o histórico jogo a jogo usado só para calcular as médias (~5 MB); a app não o lê.
+    app["teams"] = {
+        key: {field: value for field, value in (team or {}).items() if field != "sample"}
+        for key, team in (data.get("teams") or {}).items()
+    }
     # Expose provider quota pauses so the frontend never presents cached data as live.
     app["quotaPauseUntil"] = data.get("quotaPauseUntil")
     app["matches"] = matches

@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts.live_utils import mark_missing_live_matches, store_fixture_stats
+from scripts.live_utils import in_match_window, mark_missing_live_matches, same_team, store_fixture_stats
 from merge_live import merge_live_data
 from build_app_data import build_app_data
 
@@ -55,6 +55,21 @@ class FixtureStatsCacheTests(unittest.TestCase):
         self.assertEqual(record["fetchedAt"], fetched_at)
         self.assertEqual(cache["fixtureStats"]["101"]["fetchedAt"], fetched_at)
         self.assertEqual(record["data"], [{"corners": 4}])
+
+
+class LiveMatchingTests(unittest.TestCase):
+    def test_provider_names_match_calendar_names(self):
+        for calendar, live in [("FC Internazionale Milano", "Inter"), ("Wolverhampton Wanderers FC", "Wolves"),
+                               ("Sporting Clube de Portugal", "Sporting CP"), ("SS Lazio", "Lazio"),
+                               ("Club Atlético de Madrid", "Atletico Madrid")]:
+            self.assertTrue(same_team(calendar, live), (calendar, live))
+        self.assertFalse(same_team("FC Porto", "Portimonense"))
+
+    def test_requests_only_around_matches(self):
+        import datetime
+        now = datetime.datetime(2026, 12, 27, 12, 0, tzinfo=datetime.timezone.utc)
+        self.assertTrue(in_match_window([{"date": "2026-12-27T11:00:00Z"}], now))
+        self.assertFalse(in_match_window([{"date": "2026-12-27T20:00:00Z"}], now))
 
 
 class LiveStateTests(unittest.TestCase):

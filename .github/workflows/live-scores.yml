@@ -2,8 +2,8 @@ name: FutLab live scores
 on:
   workflow_dispatch:
   schedule:
-    # Twice-hourly polling stays within the 82-request daily safety budget.
-    - cron: "7,37 * * * *"
+    # De 15 em 15 min; só há pedidos à API quando há jogos, com teto de 48 por dia.
+    - cron: "7,22,37,52 * * * *"
 permissions:
   contents: write
 concurrency:

@@ -52,6 +52,10 @@ class BuildAppDataQuotaTests(unittest.TestCase):
         )
         self.assertTrue(app["matches"]["match-1"]["details"]["lineups"]["away"]["confirmed"])
 
+    def test_raw_team_history_is_not_shipped_to_the_phone(self):
+        app = build_app_data({"teams": {"t": {"name": "Casa", "xgFor": 1.2, "sample": [{"xgFor": 1}]}}, "matches": {}})
+        self.assertEqual(app["teams"]["t"], {"name": "Casa", "xgFor": 1.2})
+
     def test_missing_quota_pause_is_safe(self):
         app = build_app_data({
             "source": "PitchAPI",

@@ -1,6 +1,6 @@
 """Daily API-Sports request budget for the live-score workflow.
 
-The live feed is polled every 30 minutes (48 possible polls/day).
+The live feed is polled every 15 minutes, only around match times, capped at 48 calls/day.
 Statistics requests are capped separately to preserve quota headroom.
 """
 PROVIDER_DAILY_LIMIT = 100

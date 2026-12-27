@@ -1,4 +1,7 @@
 """Helpers for keeping live fixture state honest when fixtures leave the live feed."""
+import datetime
+import re
+import unicodedata
 
 ACTIVE_LIVE_STATUSES = frozenset({"1H", "HT", "2H", "ET", "BT", "LIVE", "P", "SUSP", "INT"})
 
@@ -35,3 +38,38 @@ def store_fixture_stats(cache, fixture_id, stats, fetched_at):
         "data": stats,
     }
     return cache["fixtureStats"][str(fixture_id)]
+
+# Ligas seguidas, pelos ids da API-Sports.
+LEAGUE_IDS = frozenset({39, 140, 135, 78, 61, 94})
+_ALIASES = {"inter": "internazionale", "wolves": "wolverhampton",
+            "sporting cp": "sportingcp", "sporting de portugal": "sportingcp"}
+_GENERIC = frozenset("fc afc cf sc ac as ss ssc rc rcd cd ud sd ca gd us club clube de da do del la le "
+                     "real sporting calcio futbol football sv tsg vfl vfb 1".split())
+
+
+def team_tokens(name):
+    text = unicodedata.normalize("NFKD", str(name or ""))
+    text = "".join(c for c in text if not unicodedata.combining(c)).lower()
+    text = re.sub(r"[^a-z0-9]+", " ", text).strip()
+    text = _ALIASES.get(text, text)
+    tokens = {_ALIASES.get(t, t) for t in text.split()}
+    if {"sporting", "portugal"} <= set(text.split()):
+        tokens = {"sportingcp"}
+    return (tokens - _GENERIC) or tokens
+
+
+def same_team(a, b):
+    return bool(team_tokens(a) & team_tokens(b))
+
+
+def in_match_window(matches, now):
+    """Há algum jogo a começar (10 min) ou que possa ainda estar a decorrer (3 h)?"""
+    for match in matches:
+        try:
+            start = datetime.datetime.fromisoformat(str(match.get("date")).replace("Z", "+00:00"))
+            delta = (start - now).total_seconds()
+        except (TypeError, ValueError):
+            continue
+        if -3 * 3600 <= delta <= 600:
+            return True
+    return False
