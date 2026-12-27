@@ -141,6 +141,24 @@ for m in fixtures.values():
 finished.sort(reverse=True, key=lambda x:x[0])
 upcoming.sort(key=lambda x:x[0])
 
+# Persist the canonical competition/team/date fields for every upcoming match.
+# The external providers use these fields to reconcile fixtures across APIs;
+# optional context and lineup request limits must not decide whether a match maps.
+for _, fixture in upcoming:
+    mid = fixture["id"]
+    record = records.setdefault(mid, {})
+    record.update({
+        "id": mid,
+        "league": fixture.get("_futlab_league"),
+        "season": fixture.get("_futlab_season"),
+        "time_utc": fixture.get("time_utc"),
+        "home_team": fixture.get("home_team"),
+        "away_team": fixture.get("away_team"),
+        "status": fixture.get("status"),
+    })
+    record.setdefault("details", {})
+    record.setdefault("context", {})
+
 # Contexto pré-jogo: resumo oficial (árbitro/estádio) e H2H. Atualiza no máximo
 # 40 jogos por execução e reutiliza dados recentes para proteger a quota da API.
 context_updates = 0
