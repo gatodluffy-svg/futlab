@@ -23,10 +23,15 @@ class ScriptCollector(HTMLParser):
                 self.blocks.append(block)
             self.current = None
 
-for filename in ("data.json","pitchapi-data.json","pitchapi-app.json","pitchapi-leagues.json","pitchapi-backtest.json","pitchapi-baseline.json","manifest.webmanifest"):
+for filename in ("data.json","pitchapi-data.json","pitchapi-app.json","pitchapi-leagues.json","pitchapi-backtest.json","pitchapi-baseline.json","manifest.webmanifest","api-sports-live-cache.json"):
     path = ROOT / filename
     if path.exists():
         json.loads(path.read_text(encoding="utf-8"))
+
+live_cache_path = ROOT / "api-sports-live-cache.json"
+if live_cache_path.exists():
+    live_cache = json.loads(live_cache_path.read_text(encoding="utf-8"))
+    assert "keyHash" not in live_cache, "Fingerprint derivado da chave API-Sports exposto no cache público"
 
 pitch_path = ROOT / "pitchapi-data.json"
 if pitch_path.exists():
