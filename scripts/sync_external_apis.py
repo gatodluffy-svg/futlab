@@ -114,6 +114,38 @@ def atomic_json(path, value):
         if os.path.exists(tmp):
             os.unlink(tmp)
 
+def geocode_city(city, country_code, weather_cache):
+    if not city or not country_code:
+        return None
+    place_key = norm_name(city) + "|" + country_code
+    place = (weather_cache.get("places") or {}).get(place_key)
+    if place:
+        return place
+    geo = open_meteo(OPEN_METEO_GEO, {"name": city, "count": 10, "language": "en", "format": "json"})
+    candidates = (geo or {}).get("results") or []
+    exact = [x for x in candidates if str(x.get("country_code","")).upper() == country_code]
+    if not exact:
+        return None
+    found = exact[0]
+    place = {"latitude":found.get("latitude"),"longitude":found.get("longitude"),
+             "name":found.get("name"),"country":found.get("country"),"country_code":country_code,
+             "geocodedAt":NOW.isoformat()}
+    weather_cache.setdefault("places", {})[place_key] = place
+    return place
+
+def haversine_km(a, b):
+    if not a or not b:
+        return None
+    try:
+        from math import radians, sin, cos, asin, sqrt
+        lat1, lon1 = radians(float(a["latitude"])), radians(float(a["longitude"]))
+        lat2, lon2 = radians(float(b["latitude"])), radians(float(b["longitude"]))
+        dlat, dlon = lat2-lat1, lon2-lon1
+        h = sin(dlat/2)**2 + cos(lat1)*cos(lat2)*sin(dlon/2)**2
+        return round(6371*2*asin(sqrt(h)),1)
+    except (KeyError,TypeError,ValueError):
+        return None
+
 def weather_label(code):
     labels = {
         0:"céu limpo",1:"maioritariamente limpo",2:"parcialmente nublado",3:"encoberto",
@@ -184,6 +216,23 @@ if fixture_cache_date != TODAY.isoformat():
 else:
     ext_fixtures = api_cache.get("fixtures") or []
 
+# Team and venue profiles: six calls/day provide stadium city, surface and capacity.
+if api_cache.get("teamsFetchedDate") != TODAY.isoformat():
+    team_profiles = {}
+    season = TODAY.year if TODAY.month >= 7 else TODAY.year - 1
+    for league_name, (league_id, country_code) in LEAGUES.items():
+        rows = api_football("teams", {"league":league_id,"season":season})
+        if rows is not None:
+            for row in rows:
+                team = row.get("team") or {}
+                if team.get("id"):
+                    team_profiles[str(team["id"])] = {"team":team,"venue":row.get("venue") or {}}
+        time.sleep(0.15)
+    api_cache["teams"] = team_profiles
+    api_cache["teamsFetchedDate"] = TODAY.isoformat()
+else:
+    team_profiles = api_cache.get("teams") or {}
+
 # Match by competition, normalized home/away names and kickoff time (±4 hours).
 mapped = {}
 for dt, mid, match in upcoming:
@@ -253,6 +302,27 @@ for dt, mid, match in upcoming:
     external["fixtureId"] = fixture_id
     external["venue"] = (ext.get("fixture") or {}).get("venue") or {}
     external["league"] = ext.get("league") or {}
+    ext_teams = ext.get("teams") or {}
+    home_ext_id = str((ext_teams.get("home") or {}).get("id") or "")
+    away_ext_id = str((ext_teams.get("away") or {}).get("id") or "")
+    home_profile = team_profiles.get(home_ext_id) or {}
+    away_profile = team_profiles.get(away_ext_id) or {}
+    external["homeTeamVenue"] = home_profile.get("venue") or {}
+    external["awayTeamVenue"] = away_profile.get("venue") or {}
+    league_info = LEAGUES.get(match.get("league"))
+    country_code = league_info[1] if league_info else None
+    match_city = (external.get("venue") or {}).get("city")
+    match_place = geocode_city(match_city,country_code,weather_cache) if match_city else None
+    home_city = (home_profile.get("venue") or {}).get("city")
+    away_city = (away_profile.get("venue") or {}).get("city")
+    home_place = geocode_city(home_city,country_code,weather_cache) if home_city else None
+    away_place = geocode_city(away_city,country_code,weather_cache) if away_city else None
+    external["travel"] = {
+        "homeTeamCity":home_city,"awayTeamCity":away_city,"matchCity":match_city,
+        "homeDistanceKm":haversine_km(home_place,match_place),
+        "awayDistanceKm":haversine_km(away_place,match_place),
+        "method":"distância geográfica em linha reta entre cidades; não é rota rodoviária/aérea"
+    }
     injuries = (api_cache.get("injuriesByFixture") or {}).get(fixture_id)
     coverage = api_cache.get("coverage",{}).get(str((ext.get("league") or {}).get("id") or ""),{}) or {}
     if injuries is not None:
@@ -291,22 +361,9 @@ for dt, mid, match in upcoming:
     # never guessed from a club name. Geocoding is country-checked before use.
     venue = external.get("venue") or {}
     city = venue.get("city")
-    league_info = LEAGUES.get(match.get("league"))
-    country_code = league_info[1] if league_info else None
-    if city and country_code:
+    place = geocode_city(city,country_code,weather_cache) if city and country_code else None
+    if place and isinstance(place.get("latitude"),(int,float)) and isinstance(place.get("longitude"),(int,float)):
         place_key = norm_name(city) + "|" + country_code
-        place = (weather_cache.get("places") or {}).get(place_key)
-        if not place:
-            geo = open_meteo(OPEN_METEO_GEO, {"name": city, "count": 10, "language": "en", "format": "json"})
-            candidates = (geo or {}).get("results") or []
-            exact = [x for x in candidates if str(x.get("country_code","")).upper() == country_code]
-            if exact:
-                found = exact[0]
-                place = {"latitude":found.get("latitude"),"longitude":found.get("longitude"),
-                         "name":found.get("name"),"country":found.get("country"),"country_code":country_code,
-                         "geocodedAt":NOW.isoformat()}
-                weather_cache.setdefault("places", {})[place_key] = place
-        if place and isinstance(place.get("latitude"),(int,float)) and isinstance(place.get("longitude"),(int,float)):
             forecasts = weather_cache.setdefault("forecasts", {})
             forecast = forecasts.get(place_key)
             last_forecast = parse_dt((forecast or {}).get("fetchedAt"))
