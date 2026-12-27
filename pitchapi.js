@@ -121,7 +121,13 @@ const norm=s=>{
             !!((t.home?.matches||0)+(t.away?.matches||0)),
             has(t.elo),
             (t.firstHalfMatches||0)>=1&&has(t.xgFirstHalfFor)&&has(t.xgFirstHalfAgainst),
-            !!t.lastPlayed
+            !!t.lastPlayed,
+            has(t.possession)&&has(t.fieldTilt),
+            has(t.finalThirdEntries)&&has(t.boxEntries),
+            has(t.passAccuracy)&&has(t.passesIntoBox),
+            has(t.ppda)&&has(t.directSpeed),
+            has(t.conversionRate)||has(t.savePct),
+            has(t.xgSetPlay)||has(t.xgAgainstSetPlay)
           ];
           const available=checks.filter(Boolean).length;
           const coverage=available/checks.length*100;
@@ -133,7 +139,13 @@ const norm=s=>{
             10*(has(t.xgotFor)&&has(t.xgotAgainst)?1:0)+
             10*(has(t.elo)?1:0)+
             5*((t.firstHalfMatches||0)>=3?1:0)+
-            5*(t.lastPlayed?1:0);
+            5*(t.lastPlayed?1:0)+
+            5*(has(t.possession)&&has(t.fieldTilt)?1:0)+
+            5*(has(t.finalThirdEntries)&&has(t.boxEntries)?1:0)+
+            5*(has(t.passAccuracy)&&has(t.passesIntoBox)?1:0)+
+            5*(has(t.ppda)&&has(t.directSpeed)?1:0)+
+            5*(has(t.conversionRate)||has(t.savePct)?1:0)+
+            5*(has(t.xgSetPlay)||has(t.xgAgainstSetPlay)?1:0);
           return {coverage,robustness,available,total:checks.length,xg:t.xgMatches||0};
         };
         const hc=teamCoverage(a),ac=teamCoverage(b);
@@ -172,7 +184,7 @@ const norm=s=>{
       panel.appendChild(disclaimer);
       const checklist=document.createElement("small");
       checklist.className="pitch-xg-note";
-      checklist.textContent="Checklist: forma, golos, xG/xGA, remates, xGOT, xG da 1.ª parte, casa/fora, força relativa (Elo) e descanso observado. Alinhamentos são usados como contexto e só são chamados confirmados quando a API o indica. Lesões/suspensões e odds: sem fonte ligada. Calibração: consultar a amostra de backtest quando disponível.";
+      checklist.textContent="Checklist: forma recente ponderada, golos, xG/xGA, remates, xGOT, conversão, defesas, casa/fora, Elo/força dos adversários, descanso, posse, controlo territorial, passes para a área, PPDA, estilo de construção/transição e xG de bolas paradas. H2H, classificação, árbitro e estádio aparecem quando a API fornece dados. Alinhamentos só são confirmados quando a API o indica. Lesões/castigos, minutos individuais, meteorologia, relvado, lotação, viagens e ambiente interno: sem feed fiável ligado. Calibração: consultar o backtest, que ainda não valida o TOP 3 completo.";
       panel.appendChild(checklist);
       if(backtest){
         const bt=document.createElement("small");
