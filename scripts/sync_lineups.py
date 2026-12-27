@@ -59,12 +59,33 @@ def load(path, default):
     except Exception:
         return default
 
+def validate_pitchapi_cache(cache):
+    """Fail closed instead of treating a missing Actions cache as zero fixtures."""
+    if not isinstance(cache, dict):
+        raise RuntimeError("Cache pitchapi-data.json em falta ou inválida.")
+    matches = cache.get("matches")
+    teams = cache.get("teams")
+    profiles = cache.get("playerProfiles")
+    counts = (
+        len(matches) if isinstance(matches, dict) else 0,
+        len(teams) if isinstance(teams, dict) else 0,
+        len(profiles) if isinstance(profiles, dict) else 0,
+    )
+    if counts[0] < 500 or counts[1] < 100 or counts[2] < 1000:
+        raise RuntimeError(
+            "Cache PitchAPI incompleta: "
+            f"{counts[0]} jogos, {counts[1]} equipas, {counts[2]} perfis."
+        )
+    return cache
+
+
 def fixtures_from_cache():
-    records = load("pitchapi-data.json", {}).get("matches", {})
+    cache = validate_pitchapi_cache(load("pitchapi-data.json", None))
+    records = cache["matches"]
     out = []
-    for mid, m in records.items():
-        if m.get("time_utc") and (m.get("home_team") or {}).get("id") and (m.get("away_team") or {}).get("id"):
-            out.append({**m, "id": mid})
+    for mid, match in records.items():
+        if match.get("time_utc") and (match.get("home_team") or {}).get("id") and (match.get("away_team") or {}).get("id"):
+            out.append({**match, "id": mid})
     return out
 
 def finished_fixtures(league_names):
@@ -151,15 +172,29 @@ def regulars(entry):
     return {"games": len(games), "players": [{"id": p, "name": names[p], "starts": count[p]} for p in top]}
 
 def signature(data):
-    return json.dumps({k: {x: y for x, y in v.items() if x != "checkedAt"} for k, v in data.get("matches", {}).items()}, sort_keys=True)
+    """Track fixture and team-history changes, ignoring volatile match check timestamps."""
+    matches = {
+        key: {field: value for field, value in entry.items() if field != "checkedAt"}
+        for key, entry in (data.get("matches") or {}).items()
+        if isinstance(entry, dict)
+    }
+    history = data.get("history") or {}
+    return json.dumps({"matches": matches, "history": history}, sort_keys=True)
+
+
+def publication_due(changed, heartbeat_due):
+    """Publish data changes and periodic check heartbeats."""
+    return bool(changed or heartbeat_due)
 
 def run_once():
     """Atualiza lineups.json. Devolve (mudou, tempo até ao próximo jogo quente)."""
     data = load(OUT, {})
-    old_matches, history = data.get("matches", {}), data.get("history", {})
+    old_matches = data.get("matches") or {}
+    history = data.get("history") or {}
     before = signature(data)
     t = now()
-    window = [m for m in fixtures_from_cache() if -SHOW_AFTER <= parse(m["time_utc"]) - t <= SOON]
+    fixtures = fixtures_from_cache()
+    window = [m for m in fixtures if -SHOW_AFTER <= parse(m["time_utc"]) - t <= SOON]
     update_history(history, window)
     matches, checked = {}, 0
     for m in window:
@@ -190,17 +225,18 @@ def run_once():
     changed = signature(out) != before
     previous_check = parse(data.get("lastCheckedAt") or data.get("updatedAt")) if (data.get("lastCheckedAt") or data.get("updatedAt")) else None
     heartbeat_due = not previous_check or (t - previous_check) >= dt.timedelta(minutes=15)
-    if changed or heartbeat_due:
+    publish_due = publication_due(changed, heartbeat_due)
+    if publish_due:
         OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    pending = [parse(m["time_utc"]) - t for m in fixtures_from_cache()
+    pending = [parse(m["time_utc"]) - t for m in fixtures
                if -HOT_AFTER <= parse(m["time_utc"]) - t <= HOT_BEFORE
                and not (matches.get(m["id"], {}).get("home", {}).get("confirmed")
                         and matches.get(m["id"], {}).get("away", {}).get("confirmed"))]
     n_conf = sum(1 for v in matches.values() if v["home"]["confirmed"] and v["away"]["confirmed"])
     n_usual = sum(1 for v in matches.values() if v["usual"]["home"]["players"] and v["usual"]["away"]["players"])
     print(f"{t:%H:%M} UTC: {len(matches)} jogos, {checked} consultados, {n_conf} onzes confirmados, "
-          f"{n_usual} com titulares habituais, alterado={changed}")
-    return changed, min(pending) if pending else None
+          f"{n_usual} com titulares habituais, alterado={changed}, heartbeat={heartbeat_due}, publicar={publish_due}")
+    return publish_due, min(pending) if pending else None
 
 def git(*args):
     return subprocess.run(["git", *args]).returncode
@@ -225,8 +261,8 @@ if __name__ == "__main__":
         raise SystemExit("Secret PITCHAPI em falta.")
     started = time.time()
     while True:
-        changed, next_start = run_once()
-        if "--watch" in sys.argv and changed:
+        publish_needed, next_start = run_once()
+        if "--watch" in sys.argv and publish_needed:
             publish()
         if "--watch" not in sys.argv or next_start is None or time.time() - started > MAX_SECONDS:
             break
