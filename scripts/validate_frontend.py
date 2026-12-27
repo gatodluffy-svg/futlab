@@ -23,7 +23,7 @@ class ScriptCollector(HTMLParser):
                 self.blocks.append(block)
             self.current = None
 
-for filename in ("data.json","pitchapi-data.json","pitchapi-leagues.json","pitchapi-backtest.json","manifest.webmanifest"):
+for filename in ("data.json","pitchapi-data.json","pitchapi-leagues.json","pitchapi-backtest.json","pitchapi-baseline.json","manifest.webmanifest"):
     path = ROOT / filename
     if path.exists():
         json.loads(path.read_text(encoding="utf-8"))
