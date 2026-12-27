@@ -1,0 +1,30 @@
+name: Validar código FutLab
+on:
+  push:
+    paths:
+      - 'bets.js'
+      - 'pitchapi.js'
+      - 'index.html'
+      - 'sw.js'
+      - 'scripts/*.py'
+      - '.github/workflows/validar-codigo.yml'
+  pull_request:
+    paths:
+      - 'bets.js'
+      - 'pitchapi.js'
+      - 'index.html'
+      - 'sw.js'
+      - 'scripts/*.py'
+      - '.github/workflows/validar-codigo.yml'
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v4
+      - name: Validar Python
+        run: python3 -m py_compile scripts/sync_pitchapi.py scripts/backtest_pitchapi.py
+      - name: Validar JavaScript
+        run: |
+          node --check bets.js
+          node --check pitchapi.js

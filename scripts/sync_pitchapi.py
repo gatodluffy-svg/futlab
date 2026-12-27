@@ -17,8 +17,8 @@ LEAGUES = {
 HEADERS = {"X-API-KEY": KEY, "Accept": "application/json", "User-Agent": "FutLab/1.0"}
 TODAY = datetime.datetime.now(datetime.timezone.utc)
 CUTOFF = TODAY - datetime.timedelta(days=240)
-MAX_ENRICH = 10
-MAX_LINEUPS = 12
+MAX_ENRICH = 60
+MAX_LINEUPS = 50
 DELAY = 0.13
 CACHE_PATH = Path("pitchapi-data.json")
 CATALOG_PATH = Path("pitchapi-leagues.json")
@@ -127,6 +127,37 @@ for m in fixtures.values():
 finished.sort(reverse=True, key=lambda x:x[0])
 upcoming.sort(key=lambda x:x[0])
 
+# Elo por competição: ajusta a força dos adversários sem comparar ligas diferentes.
+elo = {}
+elo_before = {}
+last_played = {}
+for fixture in sorted(fixtures.values(), key=lambda m: parse_dt(m) or TODAY):
+    home = fixture.get("home_team") or {}
+    away = fixture.get("away_team") or {}
+    hid, aid = home.get("id"), away.get("id")
+    if not hid or not aid:
+        continue
+    league = fixture.get("_futlab_league") or "unknown"
+    hk, ak = (league, hid), (league, aid)
+    rh, ra = elo.get(hk, 1500.0), elo.get(ak, 1500.0)
+    elo_before[fixture["id"]] = (rh, ra)
+    if str(fixture.get("status", "")).lower() != "finished":
+        continue
+    try:
+        hg, ag = int(fixture.get("score_home")), int(fixture.get("score_away"))
+    except (TypeError, ValueError):
+        continue
+    stamp = parse_dt(fixture)
+    if stamp:
+        for tid in (hid, aid):
+            if tid not in last_played or stamp > last_played[tid]:
+                last_played[tid] = stamp
+    expected_home = 1 / (1 + 10 ** ((ra - (rh + 62)) / 400))
+    actual_home = 1.0 if hg > ag else 0.5 if hg == ag else 0.0
+    margin = max(1.0, min(2.2, 1 + 0.18 * abs(hg - ag)))
+    delta = 20 * margin * (actual_home - expected_home)
+    elo[hk], elo[ak] = rh + delta, ra - delta
+
 updated = 0
 errors = 0
 for dt, m in finished:
@@ -225,9 +256,31 @@ for rec in records.values():
                 sums[tid]["xgot"] += shot["expected_goals_on_target"]
                 sums[tid]["xgot_n"] += 1
     stamp = rec.get("time_utc") or ""
-    for team, opp, gf, ga, is_home in (
+    stats_data = (rec.get("details") or {}).get("stats") or {}
+    def metric(period_name, key, side):
+        for period in unwrap_list(stats_data, "periods"):
+            if str(period.get("period", "")).lower() != period_name.lower():
+                continue
+            for group in period.get("groups", []):
+                for item in group.get("items", []):
+                    if item.get("key") == key:
+                        try:
+                            return float(str(item.get(side, "")).split()[0])
+                        except (TypeError, ValueError):
+                            return None
+        return None
+    first_half = {
+        home["id"]: {"xg":metric("FirstHalf","expected_goals","home"),
+                     "xgot":metric("FirstHalf","expected_goals_on_target","home"),
+                     "shots":metric("FirstHalf","total_shots","home")},
+        away["id"]: {"xg":metric("FirstHalf","expected_goals","away"),
+                     "xgot":metric("FirstHalf","expected_goals_on_target","away"),
+                     "shots":metric("FirstHalf","total_shots","away")}
+    }
+    rating_pair = elo_before.get(rec.get("id"), (None, None))
+    for idx, (team, opp, gf, ga, is_home) in enumerate((
         (home,away,hg,ag,True),(away,home,ag,hg,False)
-    ):
+    )):
         v, o = sums[team["id"]], sums[opp["id"]]
         team_games.setdefault(team["id"], {"name":team.get("name"),"games":[]})["games"].append({
             "date":stamp, "home":is_home, "goalsFor":gf, "goalsAgainst":ga,
@@ -235,7 +288,16 @@ for rec in records.values():
             "xgAgainst":o["xg"] if o["xg_n"] else None,
             "shotsFor":v["shots"] if has_shot_feed else None,
             "shotsAgainst":o["shots"] if has_shot_feed else None,
-            "xgotFor":v["xgot"] if v["xgot_n"] else None
+            "xgotFor":v["xgot"] if v["xgot_n"] else None,
+            "xgotAgainst":o["xgot"] if o["xgot_n"] else None,
+            "xgFirstHalfFor":first_half[team["id"]]["xg"],
+            "xgFirstHalfAgainst":first_half[opp["id"]]["xg"],
+            "xgotFirstHalfFor":first_half[team["id"]]["xgot"],
+            "shotsFirstHalfFor":first_half[team["id"]]["shots"],
+            "opponent":opp.get("name"),
+            "opponentElo":rating_pair[1-idx],
+            "eloBefore":rating_pair[idx],
+            "league":rec.get("league")
         })
 
 teams = {}
@@ -254,20 +316,39 @@ for tid, obj in team_games.items():
     last5 = valid[-5:]
     teams[tid] = {
         "name": obj.get("name"), "matches": len(games),
+        "xgMatches": sum(1 for g in games if isinstance(g.get("xgFor"),(int,float)) and isinstance(g.get("xgAgainst"),(int,float))),
         "xgFor": average(games,"xgFor"), "xgAgainst": average(games,"xgAgainst"),
         "shotsFor": average(games,"shotsFor"), "shotsAgainst": average(games,"shotsAgainst"),
-        "xgotFor": average(games,"xgotFor"),
+        "xgotFor": average(games,"xgotFor"), "xgotAgainst": average(games,"xgotAgainst"),
+        "xgFirstHalfFor": average(games,"xgFirstHalfFor"),
+        "xgFirstHalfAgainst": average(games,"xgFirstHalfAgainst"),
+        "firstHalfMatches": sum(1 for g in games if isinstance(g.get("xgFirstHalfFor"),(int,float)) and isinstance(g.get("xgFirstHalfAgainst"),(int,float))),
+        "xgotFirstHalfFor": average(games,"xgotFirstHalfFor"),
+        "shotsFirstHalfFor": average(games,"shotsFirstHalfFor"),
+        "elo": round(elo.get((games[-1].get("league"), tid), 1500.0), 1),
+        "opponentStrength": round(average(games,"opponentElo") or 1500.0, 1),
+        "lastPlayed": last_played.get(tid).isoformat() if tid in last_played else None,
         "goalsFor": average(valid,"goalsFor"), "goalsAgainst": average(valid,"goalsAgainst"),
         "form": "".join(outcome(g) for g in last5),
         "wins": sum(1 for g in last5 if outcome(g)=="V"),
         "draws": sum(1 for g in last5 if outcome(g)=="E"),
         "losses": sum(1 for g in last5 if outcome(g)=="D"),
-        "home": {"matches":len(home_games),"xgFor":average(home_games,"xgFor"),
+        "home": {"matches":len(home_games),
+                 "xgMatches":sum(1 for g in home_games if isinstance(g.get("xgFor"),(int,float)) and isinstance(g.get("xgAgainst"),(int,float))),
+                 "xgFor":average(home_games,"xgFor"),
                  "xgAgainst":average(home_games,"xgAgainst"),
+                 "xgFirstHalfFor":average(home_games,"xgFirstHalfFor"),
+                 "xgFirstHalfAgainst":average(home_games,"xgFirstHalfAgainst"),
+                 "firstHalfMatches":sum(1 for g in home_games if isinstance(g.get("xgFirstHalfFor"),(int,float)) and isinstance(g.get("xgFirstHalfAgainst"),(int,float))),
                  "goalsFor":average(home_games,"goalsFor"),
                  "goalsAgainst":average(home_games,"goalsAgainst")},
-        "away": {"matches":len(away_games),"xgFor":average(away_games,"xgFor"),
+        "away": {"matches":len(away_games),
+                 "xgMatches":sum(1 for g in away_games if isinstance(g.get("xgFor"),(int,float)) and isinstance(g.get("xgAgainst"),(int,float))),
+                 "xgFor":average(away_games,"xgFor"),
                  "xgAgainst":average(away_games,"xgAgainst"),
+                 "xgFirstHalfFor":average(away_games,"xgFirstHalfFor"),
+                 "xgFirstHalfAgainst":average(away_games,"xgFirstHalfAgainst"),
+                 "firstHalfMatches":sum(1 for g in away_games if isinstance(g.get("xgFirstHalfFor"),(int,float)) and isinstance(g.get("xgFirstHalfAgainst"),(int,float))),
                  "goalsFor":average(away_games,"goalsFor"),
                  "goalsAgainst":average(away_games,"goalsAgainst")},
         "sample": games

@@ -15,19 +15,32 @@ function getTeam(name){
  const all=g.FutLabTeamStats||{};
  return all[norm(name)]||Object.values(all).find(t=>norm(t.name)===norm(name))||null;
 }
+function daysBetween(dateA,dateB){
+ const a=Date.parse(dateA),b=Date.parse(dateB);
+ return Number.isFinite(a)&&Number.isFinite(b)?Math.max(0,(a-b)/86400000):null;
+}
 function statsModel(match,p){
  const h=getTeam(match.home),a=getTeam(match.away);
- if(!h||!a||!finite(h.xgFor)||!finite(a.xgFor)||!finite(h.xgAgainst)||!finite(a.xgAgainst)||(h.matches||0)<3||(a.matches||0)<3)return null;
- const hVenue=h.home&&h.home.matches>=2?h.home:null;
- const aVenue=a.away&&a.away.matches>=2?a.away:null;
+ if(!h||!a||!finite(h.xgFor)||!finite(a.xgFor)||!finite(h.xgAgainst)||!finite(a.xgAgainst)||(h.xgMatches||0)<3||(a.xgMatches||0)<3)return null;
+ const hVenue=h.home&&h.home.xgMatches>=2?h.home:null;
+ const aVenue=a.away&&a.away.xgMatches>=2?a.away:null;
  const hAttack=hVenue&&finite(hVenue.xgFor)?hVenue.xgFor:h.xgFor;
  const aDef=aVenue&&finite(aVenue.xgAgainst)?aVenue.xgAgainst:a.xgAgainst;
  const aAttack=aVenue&&finite(aVenue.xgFor)?aVenue.xgFor:a.xgFor;
  const hDef=hVenue&&finite(hVenue.xgAgainst)?hVenue.xgAgainst:h.xgAgainst;
  if(!finite(hAttack)||!finite(aAttack)||!finite(aDef)||!finite(hDef))return null;
- const rawH=clamp((hAttack+aDef)/2,.15,4.2);
- const rawA=clamp((aAttack+hDef)/2,.15,4.2);
- const sample=Math.min(h.matches||0,a.matches||0);
+ // xGOT modera a qualidade da finalização, com um limite para não sobrevalorizar amostras pequenas.
+ const ratio=(got,xg)=>finite(got)&&finite(xg)&&xg>.15?clamp(got/xg,.75,1.25):1;
+ const homeShotQuality=clamp(1+.06*((ratio(h.xgotFor,h.xgFor)-1)+(ratio(a.xgotAgainst,a.xgAgainst)-1))/2,.96,1.04);
+ const awayShotQuality=clamp(1+.06*((ratio(a.xgotFor,a.xgFor)-1)+(ratio(h.xgotAgainst,h.xgAgainst)-1))/2,.96,1.04);
+ let rawH=clamp((hAttack+aDef)/2*homeShotQuality,.15,4.2);
+ let rawA=clamp((aAttack+hDef)/2*awayShotQuality,.15,4.2);
+ // Elo calculado dentro da mesma competição: pequena correção por força dos adversários.
+ const eloDiff=finite(h.elo)&&finite(a.elo)?h.elo-a.elo:0;
+ const eloShift=clamp(eloDiff/400*.08,-.08,.08);
+ rawH=clamp(rawH*(1+eloShift),.15,4.2);
+ rawA=clamp(rawA*(1-eloShift),.15,4.2);
+ const sample=Math.min(h.xgMatches||0,a.xgMatches||0);
  const venueFactor=(hVenue&&aVenue)?1:.78;
  const weight=clamp(.28*Math.min(sample/8,1)*venueFactor,.08,.28);
  const lh=clamp(Number(p.lh||rawH)*(1-weight)+rawH*weight,.15,4.2);
@@ -41,9 +54,19 @@ function statsModel(match,p){
  const base=p.probs.map(Number),sum=base.reduce((x,y)=>x+y,0)||100;
  const probs=base.map((v,i)=>clamp((v/sum*100)*(1-weight)+outcomes[i]*100*weight,0,100));
  const total=probs.reduce((x,y)=>x+y,0)||100;
+ const hFirst=hVenue&&hVenue.firstHalfMatches>=2&&finite(hVenue.xgFirstHalfFor)?hVenue.xgFirstHalfFor:h.xgFirstHalfFor;
+ const aFirst=aVenue&&aVenue.firstHalfMatches>=2&&finite(aVenue.xgFirstHalfFor)?aVenue.xgFirstHalfFor:a.xgFirstHalfFor;
+ const hFirstAgainst=hVenue&&hVenue.firstHalfMatches>=2&&finite(hVenue.xgFirstHalfAgainst)?hVenue.xgFirstHalfAgainst:h.xgFirstHalfAgainst;
+ const aFirstAgainst=aVenue&&aVenue.firstHalfMatches>=2&&finite(aVenue.xgFirstHalfAgainst)?aVenue.xgFirstHalfAgainst:a.xgFirstHalfAgainst;
+ const firstHalfReady=(h.firstHalfMatches>=3&&a.firstHalfMatches>=3&&finite(hFirst)&&finite(aFirst)&&finite(hFirstAgainst)&&finite(aFirstAgainst));
+ const firstHalfLH=firstHalfReady?clamp((hFirst+aFirstAgainst)/2,.05,2.5):lh*.44;
+ const firstHalfLA=firstHalfReady?clamp((aFirst+hFirstAgainst)/2,.05,2.5):la*.44;
+ const restHome=daysBetween(match.date,h.lastPlayed),restAway=daysBetween(match.date,a.lastPlayed);
  return {h,a,lh,la,weight,probs:probs.map(v=>v/total*100),
   over:Number.isFinite(Number(p.over25))?((1-weight)*Number(p.over25)+weight*over):over,
-  btts:Number.isFinite(Number(p.btts))?((1-weight)*Number(p.btts)+weight*btts):btts};
+  btts:Number.isFinite(Number(p.btts))?((1-weight)*Number(p.btts)+weight*btts):btts,
+  firstHalfLH,firstHalfLA,firstHalfSource:firstHalfReady?"xG específico da 1.ª parte":"aproximação de 44% dos golos esperados",
+  eloDiff,restHome,restAway};
 }
 function evidence(t){
  if(!t)return "sem amostra avançada";
@@ -61,7 +84,9 @@ function top3(match,p,remember=true){
  const lh=model?model.lh:Number(p.lh||0),la=model?model.la:Number(p.la||0);
  const home=match.home,away=match.away,h=model?.h||getTeam(home),a=model?.a||getTeam(away);
  const context=model?"PitchAPI foi incorporada com ponderação limitada ("+Math.round(model.weight*100)+"%); ":"";
- const formContext="Forma recente — "+home+": "+evidence(h)+"; "+away+": "+evidence(a)+".";
+ const restText=(label,value)=>finite(value)?label+" descanso observado: "+value.toFixed(1)+" dias":"descanso indisponível";
+ const strengthText=model?" Elo (força relativa na liga): "+model.eloDiff.toFixed(0)+" pontos. "+restText(home,model.restHome)+"; "+restText(away,model.restAway)+".":"";
+ const formContext="Forma recente — "+home+": "+evidence(h)+"; "+away+": "+evidence(a)+"."+strengthText;
  const candidates=[],add=(market,label,prob,reason)=>{if(Number.isFinite(prob))candidates.push({market,label,prob:clamp(prob,0,100),reason});};
  const pick=probs.indexOf(Math.max(...probs));
  add("Resultado",pick===0?"Vitória de "+home:pick===2?"Vitória de "+away:"Empate",probs[pick],
@@ -89,24 +114,26 @@ function top3(match,p,remember=true){
  if(Number.isFinite(lh)&&lh>0){
   const homeOne=(1-Math.exp(-lh))*100;
   const homeTwo=(1-Math.exp(-lh)*(1+lh))*100;
-  const homeFirst=(1-Math.exp(-lh*.44))*100;
+  const firstLambda=model?model.firstHalfLH:lh*.44;
+  const homeFirst=(1-Math.exp(-firstLambda))*100;
   add("Golos casa · 1+",home+" marca pelo menos 1 golo",homeOne,
    "Probabilidade estimada de "+home+" marcar no jogo: "+homeOne.toFixed(1)+"%. Golos esperados da equipa: "+lh.toFixed(2)+". "+(model?formContext:"Estimativa do modelo principal; sem amostra xG suficiente."));
   add("Golos casa · 2+",home+" marca 2 ou mais golos",homeTwo,
    "Probabilidade estimada de "+home+" marcar pelo menos 2 golos: "+homeTwo.toFixed(1)+"%, com "+lh.toFixed(2)+" golos esperados. "+(model?formContext:"Estimativa do modelo principal."));
   add("Golo casa 1.ª parte",home+" marca na 1.ª parte",homeFirst,
-   "Estimativa de "+home+" marcar antes do intervalo: "+homeFirst.toFixed(1)+"%. Usa cerca de 44% dos golos esperados do jogo como aproximação temporal; não é uma estatística específica da 1.ª parte.");
+   "Estimativa de "+home+" marcar antes do intervalo: "+homeFirst.toFixed(1)+"%. "+(model?model.firstHalfSource:"Usa cerca de 44% dos golos esperados do jogo como aproximação temporal; não é uma estatística específica da 1.ª parte."));
  }
  if(Number.isFinite(la)&&la>0){
   const awayOne=(1-Math.exp(-la))*100;
   const awayTwo=(1-Math.exp(-la)*(1+la))*100;
-  const awayFirst=(1-Math.exp(-la*.44))*100;
+  const firstLambda=model?model.firstHalfLA:la*.44;
+  const awayFirst=(1-Math.exp(-firstLambda))*100;
   add("Golos fora · 1+",away+" marca pelo menos 1 golo",awayOne,
    "Probabilidade estimada de "+away+" marcar no jogo: "+awayOne.toFixed(1)+"%. Golos esperados da equipa: "+la.toFixed(2)+". "+(model?formContext:"Estimativa do modelo principal; sem amostra xG suficiente."));
   add("Golos fora · 2+",away+" marca 2 ou mais golos",awayTwo,
    "Probabilidade estimada de "+away+" marcar pelo menos 2 golos: "+awayTwo.toFixed(1)+"%, com "+la.toFixed(2)+" golos esperados. "+(model?formContext:"Estimativa do modelo principal."));
   add("Golo fora 1.ª parte",away+" marca na 1.ª parte",awayFirst,
-   "Estimativa de "+away+" marcar antes do intervalo: "+awayFirst.toFixed(1)+"%. Usa cerca de 44% dos golos esperados do jogo como aproximação temporal; não é uma estatística específica da 1.ª parte.");
+   "Estimativa de "+away+" marcar antes do intervalo: "+awayFirst.toFixed(1)+"%. "+(model?model.firstHalfSource:"Usa cerca de 44% dos golos esperados do jogo como aproximação temporal; não é uma estatística específica da 1.ª parte."));
  }
  const seen=new Set();
  return candidates.sort((x,y)=>y.prob-x.prob).filter(x=>{if(seen.has(x.market))return false;seen.add(x.market);return true;})
@@ -116,7 +143,7 @@ g.FutLabTop3=top3;
 g.FutLabRefreshTop3=function(){
  const records=g.__FutLabTop3Records||{};
  document.querySelectorAll(".card.match").forEach(card=>{
-  const names=[...card.querySelectorAll(".team-line")].map(el=>el.querySelector("span")?.textContent?.trim()||"");
+  const names=[...card.querySelectorAll(".team-line")].map(el=>{const spans=[...el.querySelectorAll("span")];const name=spans.find(s=>!s.classList.contains("badge"))||spans[spans.length-1];return name?.textContent?.trim()||"";});
   if(names.length<2)return;
   const rec=records[norm(names[0])+"|"+norm(names[1])];
   const list=card.querySelector(".top3-list");
