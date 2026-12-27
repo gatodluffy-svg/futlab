@@ -896,7 +896,7 @@ def numeric_stat(obj, aliases):
     return None
 
 player_acc = {}
-player_cutoff = TODAY - datetime.timedelta(days=PLAYER_LOOKBACK_DAYS)
+player_cutoff = (TODAY - datetime.timedelta(days=PLAYER_LOOKBACK_DAYS)).date()
 for rec in records.values():
     if str(rec.get("status","")).lower() not in ("finished","ft","full_time"):
         continue
