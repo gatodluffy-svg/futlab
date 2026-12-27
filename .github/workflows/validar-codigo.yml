@@ -23,7 +23,6 @@ on:
       - '.github/workflows/validar-codigo.yml'
       - '.github/workflows/live-scores.yml'
       - '.github/workflows/atualizar-jogos-reais.yml'
-      - '.github/workflows/backtest-validation.yml'
       - '.github/workflows/onzes.yml'
   # Validar todos os PRs: evitar que alterações fora do filtro de push escapem aos testes.
   pull_request:
