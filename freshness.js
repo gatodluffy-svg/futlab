@@ -57,6 +57,8 @@
     const dataAge = age(data?.updatedAt, now);
     const pitchAge = age(pitchData?.updatedAt, now);
     const lineupAge = age(checkedAt, now);
+    const quotaPauseTime = Date.parse(pitchData?.quotaPauseUntil || "");
+    const pitchQuotaPaused = Number.isFinite(quotaPauseTime) && quotaPauseTime > now;
     const staleData = dataAge > DATA_STALE_MS || dataAge < -5 * 60 * 1000;
     const stalePitch = !pitchData || pitchAge > DATA_STALE_MS || pitchAge < -5 * 60 * 1000;
     const staleLineups = !checkedAt || lineupAge > LINEUPS_STALE_MS || lineupAge < -5 * 60 * 1000;
@@ -68,6 +70,7 @@
     let state = "Fontes de dados dentro dos limites de atualização";
     if (futureTimestamp) state = "Relógio ou dados com data futura";
     else if (staleData) state = "Calendário de jogos desatualizado";
+    else if (pitchQuotaPaused) state = "PitchAPI temporariamente suspensa por limite de quota até " + fmt(pitchData.quotaPauseUntil);
     else if (stalePitch) state = "Análise PitchAPI desatualizada/indisponível";
     else if (staleLive) state = "Há jogos em curso sem dados live recentes";
     else if (staleLiveStats) state = "Estatísticas de jogos live desatualizadas";
@@ -86,13 +89,15 @@
       Object.keys(history).length + " equipas · verificado " + fmt(checkedAt);
     const pitchLabel = "PitchAPI: " + teamCount + " equipas · " +
       profileCount.toLocaleString("pt-PT") + " perfis · " + pitchMatches +
-      " jogos futuros · snapshot " + fmt(pitchData?.updatedAt);
+      " jogos futuros · snapshot " + fmt(pitchData?.updatedAt) +
+      (pitchQuotaPaused ? " · pausa por quota até " + fmt(pitchData.quotaPauseUntil) : "");
 
     return {
       state,
       stale: {
         data: staleData,
-        pitch: stalePitch,
+        pitch: stalePitch || pitchQuotaPaused,
+        pitchQuotaPaused,
         lineups: staleLineups,
         live: staleLive,
         liveStats: staleLiveStats,
@@ -117,7 +122,8 @@
         historyTeams: Object.keys(history).length,
         teams: teamCount,
         profiles: profileCount,
-        pitchMatches
+        pitchMatches,
+        pitchQuotaPaused
       }
     };
   }
