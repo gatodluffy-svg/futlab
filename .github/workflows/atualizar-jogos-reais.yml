@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - '.github/workflows/atualizar-jogos-reais.yml'
+      - 'scripts/sync_pitchapi.py'
   workflow_dispatch:
   schedule:
     - cron: "0 */6 * * *"
