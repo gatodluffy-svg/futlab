@@ -230,7 +230,8 @@ for dt, mid, match in upcoming:
         external["injuries"] = injuries
     external["injuriesFetchedAt"] = api_cache.get("injuriesFetchedAt")
 
-    if len([1 for _, candidate_id, _ in upcoming if mapped.get(candidate_id)]) <= MAX_ODDS_AND_PREDICTIONS or mid in [candidate_id for _,candidate_id,_ in upcoming[:MAX_ODDS_AND_PREDICTIONS]]:
+    mapped_order = [candidate_id for _,candidate_id,_ in upcoming if mapped.get(candidate_id)]
+    if len(mapped_order) <= MAX_ODDS_AND_PREDICTIONS or mid in mapped_order[:MAX_ODDS_AND_PREDICTIONS]:
         for field, endpoint in (("odds","odds"),("prediction","predictions")):
             fetched = external.get(field + "FetchedAt")
             last = parse_dt(fetched) if fetched else None
@@ -246,7 +247,8 @@ for dt, mid, match in upcoming:
     # never guessed from a club name. Geocoding is country-checked before use.
     venue = external.get("venue") or {}
     city = venue.get("city")
-    country_code = (league_info := LEAGUES.get(match.get("league")))[1] if league_info else None
+    league_info = LEAGUES.get(match.get("league"))
+    country_code = league_info[1] if league_info else None
     if city and country_code:
         place_key = norm_name(city) + "|" + country_code
         place = (weather_cache.get("places") or {}).get(place_key)
