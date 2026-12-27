@@ -21,9 +21,9 @@ function daysBetween(dateA,dateB){
 }
 function statsModel(match,p){
  const h=getTeam(match.home),a=getTeam(match.away);
- if(!h||!a||!finite(h.xgFor)||!finite(a.xgFor)||!finite(h.xgAgainst)||!finite(a.xgAgainst)||(h.matches||0)<3||(a.matches||0)<3)return null;
- const hVenue=h.home&&h.home.matches>=2?h.home:null;
- const aVenue=a.away&&a.away.matches>=2?a.away:null;
+ if(!h||!a||!finite(h.xgFor)||!finite(a.xgFor)||!finite(h.xgAgainst)||!finite(a.xgAgainst)||(h.xgMatches||0)<3||(a.xgMatches||0)<3)return null;
+ const hVenue=h.home&&h.home.xgMatches>=2?h.home:null;
+ const aVenue=a.away&&a.away.xgMatches>=2?a.away:null;
  const hAttack=hVenue&&finite(hVenue.xgFor)?hVenue.xgFor:h.xgFor;
  const aDef=aVenue&&finite(aVenue.xgAgainst)?aVenue.xgAgainst:a.xgAgainst;
  const aAttack=aVenue&&finite(aVenue.xgFor)?aVenue.xgFor:a.xgFor;
@@ -40,7 +40,7 @@ function statsModel(match,p){
  const eloShift=clamp(eloDiff/400*.08,-.08,.08);
  rawH=clamp(rawH*(1+eloShift),.15,4.2);
  rawA=clamp(rawA*(1-eloShift),.15,4.2);
- const sample=Math.min(h.matches||0,a.matches||0);
+ const sample=Math.min(h.xgMatches||0,a.xgMatches||0);
  const venueFactor=(hVenue&&aVenue)?1:.78;
  const weight=clamp(.28*Math.min(sample/8,1)*venueFactor,.08,.28);
  const lh=clamp(Number(p.lh||rawH)*(1-weight)+rawH*weight,.15,4.2);
