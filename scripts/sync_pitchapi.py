@@ -18,6 +18,7 @@ HEADERS = {"X-API-KEY": KEY, "Accept": "application/json", "User-Agent": "FutLab
 TODAY = datetime.datetime.now(datetime.timezone.utc)
 CUTOFF = TODAY - datetime.timedelta(days=240)
 MAX_ENRICH = 50
+MAX_PLAYER_ENRICH = 15
 MAX_LINEUPS = 20
 MAX_CONTEXT = 40
 DELAY = 0.35
@@ -238,6 +239,50 @@ for dt, m in finished:
     }
     updated += 1
 
+# Player-level endpoints add minutes, goals, assists, xG/xA, duels, defensive work,
+# per-half contributions, momentum, heatmaps and pass-network structure.
+# They are limited to 15 recent matches per run to stay comfortably below the
+# documented 15,000-request/day free allowance.
+player_updates = 0
+for dt, m in finished:
+    if player_updates >= MAX_PLAYER_ENRICH:
+        break
+    mid = m["id"]
+    old = records.get(mid, {})
+    details = old.get("details") or {}
+    fetched = old.get("playerDetailsFetchedAt")
+    if fetched:
+        try:
+            age = (TODAY - datetime.datetime.fromisoformat(fetched.replace("Z","+00:00"))).total_seconds()
+            if age < 30 * 86400:
+                continue
+        except Exception:
+            pass
+    endpoints = [
+        ("players", "players"),
+        ("advancedPlayers", "advanced/players"),
+        ("playerHalves", "players/halves"),
+        ("momentum", "momentum"),
+        ("heatmaps", "heatmaps"),
+        ("passNetwork", "advanced/network"),
+    ]
+    for key, suffix in endpoints:
+        if details.get(key) is not None:
+            continue
+        try:
+            details[key] = api(f"/matches/{mid}/{suffix}", optional=True)
+        except Exception as exc:
+            errors += 1
+            print(f"Falha opcional {mid}/{suffix}: {exc}")
+            details[key] = None
+    records[mid] = {
+        **old,
+        "details": details,
+        "playerDetailsFetchedAt": TODAY.isoformat(),
+        "playerDetailsVersion": 1,
+    }
+    player_updates += 1
+
 # Confirmed/predicted lineups for near-term fixtures; keep the API's confirmed flag.
 lineup_updates = 0
 for dt, m in upcoming:
@@ -356,6 +401,9 @@ for rec in records.values():
         adv = advanced_by_id.get(team["id"], {})
         territory = adv.get("territory") or {}
         passing = adv.get("passing") or {}
+        carrying = adv.get("carrying") or {}
+        creation = adv.get("creation") or {}
+        possession_value = adv.get("possession_value") or {}
         defending = adv.get("defending") or {}
         tempo = adv.get("tempo") or {}
         side = "home" if is_home else "away"
@@ -387,6 +435,33 @@ for rec in records.values():
             "avgDefensiveActionX": defending.get("avg_defensive_action_x"),
             "directAttacks": tempo.get("direct_attacks"),
             "buildupAttacks": tempo.get("buildup_attacks"),
+            "sequenceTime": tempo.get("sequence_time"),
+            "avgActionX": territory.get("avg_action_x"),
+            "xtTotal": possession_value.get("xt_total"),
+            "vaepTotal": possession_value.get("vaep_total"),
+            "vaepOffensive": possession_value.get("vaep_offensive"),
+            "pvTotal": possession_value.get("pv_total"),
+            "progressiveCarries": carrying.get("progressive_carries"),
+            "progressiveCarryDistance": carrying.get("progressive_carry_distance"),
+            "carriesIntoFinalThird": carrying.get("carries_into_final_third"),
+            "carriesIntoBox": carrying.get("carries_into_box"),
+            "takeOns": carrying.get("take_ons"),
+            "takeOnsWon": carrying.get("take_ons_won"),
+            "sca": creation.get("sca"),
+            "gca": creation.get("gca"),
+            "xag": creation.get("xag"),
+            "highTurnovers": defending.get("high_turnovers"),
+            "counterpressRegains5s": defending.get("counterpress_regains_5s"),
+            "ballRecoveryTime": defending.get("ball_recovery_time"),
+            "opponentPasses": defending.get("opponent_passes"),
+            "defensiveActions": defending.get("defensive_actions"),
+            "tackles": defending.get("tackles"),
+            "interceptions": defending.get("interceptions"),
+            "aerialsWon": defending.get("aerials_won"),
+            "throughBalls": passing.get("through_balls"),
+            "switches": passing.get("switches"),
+            "crosses": passing.get("crosses"),
+            "assists": passing.get("assists"),
             "xgSetPlay": metric("All","expected_goals_set_play",side),
             "xgAgainstSetPlay": metric("All","expected_goals_set_play",opp_side),
             "xgOpenPlay": metric("All","expected_goals_open_play",side),
@@ -470,6 +545,34 @@ for tid, obj in team_games.items():
         "avgDefensiveActionX": average(games,"avgDefensiveActionX"),
         "directAttacks": average(games,"directAttacks"),
         "buildupAttacks": average(games,"buildupAttacks"),
+        "sequenceTime": average(games,"sequenceTime"),
+        "avgActionX": average(games,"avgActionX"),
+        "xtTotal": average(games,"xtTotal"),
+        "vaepTotal": average(games,"vaepTotal"),
+        "vaepOffensive": average(games,"vaepOffensive"),
+        "pvTotal": average(games,"pvTotal"),
+        "progressiveCarries": average(games,"progressiveCarries"),
+        "progressiveCarryDistance": average(games,"progressiveCarryDistance"),
+        "carriesIntoFinalThird": average(games,"carriesIntoFinalThird"),
+        "carriesIntoBox": average(games,"carriesIntoBox"),
+        "takeOns": average(games,"takeOns"),
+        "takeOnsWon": average(games,"takeOnsWon"),
+        "takeOnSuccessPct": round(100*sum(g["takeOnsWon"] for g in games if isinstance(g.get("takeOnsWon"),(int,float)) and isinstance(g.get("takeOns"),(int,float)))/sum(g["takeOns"] for g in games if isinstance(g.get("takeOnsWon"),(int,float)) and isinstance(g.get("takeOns"),(int,float)) and g["takeOns"]>0),2) if any(isinstance(g.get("takeOnsWon"),(int,float)) and isinstance(g.get("takeOns"),(int,float)) and g["takeOns"]>0 for g in games) else None,
+        "sca": average(games,"sca"),
+        "gca": average(games,"gca"),
+        "xag": average(games,"xag"),
+        "highTurnovers": average(games,"highTurnovers"),
+        "counterpressRegains5s": average(games,"counterpressRegains5s"),
+        "ballRecoveryTime": average(games,"ballRecoveryTime"),
+        "opponentPasses": average(games,"opponentPasses"),
+        "defensiveActions": average(games,"defensiveActions"),
+        "tackles": average(games,"tackles"),
+        "interceptions": average(games,"interceptions"),
+        "aerialsWon": average(games,"aerialsWon"),
+        "throughBalls": average(games,"throughBalls"),
+        "switches": average(games,"switches"),
+        "crosses": average(games,"crosses"),
+        "assists": average(games,"assists"),
         "xgSetPlay": average(games,"xgSetPlay"),
         "xgAgainstSetPlay": average(games,"xgAgainstSetPlay"),
         "xgOpenPlay": average(games,"xgOpenPlay"),
@@ -575,7 +678,7 @@ for rec in records.values():
             bucket["yellowCards"] += 1
         elif kind in ("redcard","red"):
             bucket["redCards"] += 1
-        elif kind in ("penalty","penaltyawarded"):
+        elif kind in ("penalty","penaltyawarded") or (kind == "goal" and event.get("is_penalty") is True):
             bucket["penalties"] += 1
 referee_profiles = {}
 for name, bucket in referee_totals.items():
@@ -603,8 +706,8 @@ out = {
     "standings":tables, "refereeProfiles":referee_profiles,
     "enrichedMatches":sum(1 for x in records.values() if (x.get("details") or {}).get("shots")),
     "teamCount":len(teams), "teams":teams, "matches":records,
-    "lastRun":{"enriched":updated,"lineups":lineup_updates,"context":context_updates,"optionalErrors":errors,
-               "finishedCandidates":len(finished),"upcomingCandidates":len(upcoming),"lineupLimit":MAX_LINEUPS,"enrichLimit":MAX_ENRICH}
+    "lastRun":{"enriched":updated,"playerDetails":player_updates,"lineups":lineup_updates,"context":context_updates,"optionalErrors":errors,
+               "finishedCandidates":len(finished),"upcomingCandidates":len(upcoming),"lineupLimit":MAX_LINEUPS,"enrichLimit":MAX_ENRICH,"playerEnrichLimit":MAX_PLAYER_ENRICH}
 }
 atomic_json(CACHE_PATH, out)
 print(json.dumps(out["lastRun"], ensure_ascii=False))
