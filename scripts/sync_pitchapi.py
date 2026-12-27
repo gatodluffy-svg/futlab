@@ -1007,7 +1007,7 @@ for dt, fixture in upcoming:
 out = {
     "source":"PitchAPI", "updatedAt":TODAY.isoformat(),
     "leagueCount":len(LEAGUES), "fixtureCount":len(fixtures),
-    "standings":tables, "refereeProfiles":referee_profiles, "providers":cache.get("providers",{}),
+    "standings":tables, "refereeProfiles":referee_profiles, "playerProfiles":player_profiles, "providers":cache.get("providers",{}),
     "enrichedMatches":sum(1 for x in records.values() if (x.get("details") or {}).get("shots")),
     "teamCount":len(teams), "teams":teams, "matches":records,
     "lastRun":{"enriched":updated,"playerDetails":player_updates,"lineups":lineup_updates,"context":context_updates,"optionalErrors":errors,
