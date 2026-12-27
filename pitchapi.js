@@ -252,9 +252,19 @@ const norm=s=>{
       if(backtest){
         const bt=document.createElement("small");
         bt.className="pitch-xg-note";
-        bt.textContent=backtest.predictions<backtest.minimumForInterpretation
-          ?"Backtest de referência xG: "+backtest.predictions+" previsões válidas; amostra ainda insuficiente para interpretar métricas."
-          :"Backtest de referência xG: "+backtest.predictions+" previsões · Brier 1X2 "+fmt(backtest.brier1x2)+" · Log loss "+fmt(backtest.logLoss1x2)+". Não representa a calibração do TOP 3 completo.";
+        const one=backtest.markets?.["1x2"];
+        const over=backtest.markets?.over25;
+        const btts=backtest.markets?.btts;
+        bt.textContent=backtest.markets
+          ?"Backtest histórico walk-forward (baseline independente, não o TOP 3): "+backtest.predictions+" previsões · Brier 1X2 "+fmt(one?.brier)+" · Log Loss 1X2 "+fmt(one?.logLoss)+" · Brier Over 2,5 "+fmt(over?.brier)+" · Brier Ambas Marcam "+fmt(btts?.brier)+". "+(backtest.predictions<backtest.minimumForInterpretation?"Amostra abaixo do mínimo de "+backtest.minimumForInterpretation+" para interpretação.":"Métricas apenas diagnósticas; não provam rentabilidade.")
+          :"Backtest PitchAPI xG: "+backtest.predictions+" previsões · Brier 1X2 "+fmt(backtest.brier1x2)+" · Log Loss "+fmt(backtest.logLoss1x2)+". Não representa a calibração do TOP 3 completo.";
+        panel.appendChild(bt);
+      }
+      const pitchBaseline=window.FutLabPitchBaseline||null;
+      if(pitchBaseline){
+        const bt=document.createElement("small");
+        bt.className="pitch-xg-note";
+        bt.textContent="Baseline xG com métricas PitchAPI: "+pitchBaseline.predictions+" previsões · Brier 1X2 "+fmt(pitchBaseline.brier1x2)+" · Log Loss 1X2 "+fmt(pitchBaseline.logLoss1x2)+". Modelo de referência separado do histórico de resultados e do TOP 3 live.";
         panel.appendChild(bt);
       }
       // Contexto de competição e H2H, recolhido por jogo e sem inferir motivação.
@@ -362,10 +372,12 @@ const norm=s=>{
   }
   Promise.all([
     (window.FutLabPitchDataPromise||fetch("pitchapi-data.json",{cache:"no-store"}).then(r=>r.ok?r.json():null)),
-    fetch("pitchapi-backtest.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)
-  ]).then(([data,backtest])=>{
+    fetch("pitchapi-backtest.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null),
+    fetch("pitchapi-baseline.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)
+  ]).then(([data,backtest,pitchBaseline])=>{
     if(!data||!data.teams) return;
     window.FutLabBacktest=backtest;
+    window.FutLabPitchBaseline=pitchBaseline;
     Object.values(data.teams).forEach(t=>{if(t.name) byName[norm(t.name)]=t;});
     pitchMatches=data.matches||{};
     playerProfiles=data.playerProfiles||{};
