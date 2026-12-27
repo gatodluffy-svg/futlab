@@ -17,7 +17,7 @@ function getTeam(name){
 }
 function statsModel(match,p){
  const h=getTeam(match.home),a=getTeam(match.away);
- if(!h||!a||!finite(h.xgFor)||!finite(a.xgFor))return null;
+ if(!h||!a||!finite(h.xgFor)||!finite(a.xgFor)||!finite(h.xgAgainst)||!finite(a.xgAgainst)||(h.matches||0)<3||(a.matches||0)<3)return null;
  const hVenue=h.home&&h.home.matches>=2?h.home:null;
  const aVenue=a.away&&a.away.matches>=2?a.away:null;
  const hAttack=hVenue&&finite(hVenue.xgFor)?hVenue.xgFor:h.xgFor;
