@@ -51,7 +51,7 @@ def api(path, params=None, optional=False):
                 except (TypeError, ValueError):
                     wait = 20
                 if wait > 120:
-                    raise RuntimeError(f"PitchAPI {path}: limite/quota indica espera de {wait}s; sincronização interrompida para tentar no próximo ciclo.") from exc
+                    pause_for_quota(path, wait, exc)
                 time.sleep(max(wait, 10))
                 continue
             if 500 <= exc.code < 600:
@@ -79,6 +79,56 @@ def atomic_json(path, obj):
         if os.path.exists(tmp):
             os.unlink(tmp)
 
+# Load the full historical cache before making any API call. If the provider
+# reports a daily quota reset several hours away, keep this known-good data,
+# mark the pause and let the normal workflow rebuild/publish its compact view.
+cache = {"source":"PitchAPI","updatedAt":None,"matches":{}}
+if CACHE_PATH.exists():
+    try:
+        loaded = json.loads(CACHE_PATH.read_text(encoding="utf-8"))
+        if isinstance(loaded.get("matches"), dict):
+            cache = loaded
+    except Exception as exc:
+        print(f"Cache anterior inválido; será reconstruído com cautela: {exc}")
+records = cache["matches"]
+
+def complete_cache():
+    return (
+        len(records) >= 500
+        and len(cache.get("teams") or {}) >= 100
+        and len(cache.get("playerProfiles") or {}) >= 1000
+    )
+
+def pause_for_quota(path, wait, cause=None):
+    if not complete_cache():
+        raise RuntimeError(
+            f"PitchAPI {path}: limite diário de {wait}s e cache anterior incompleta; "
+            "sincronização interrompida para evitar publicar dados incompletos."
+        ) from cause
+    until = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=wait)
+    cache["quotaPauseUntil"] = until.isoformat()
+    cache["quotaPauseReason"] = "daily_quota"
+    atomic_json(CACHE_PATH, cache)
+    print(
+        f"PitchAPI com quota diária até {until.isoformat()}; "
+        f"mantida cache anterior completa ({len(records)} jogos, "
+        f"{len(cache.get('teams') or {})} equipas, "
+        f"{len(cache.get('playerProfiles') or {})} perfis)."
+    )
+    raise SystemExit(0)
+
+pause_until = cache.get("quotaPauseUntil")
+if pause_until:
+    try:
+        pause_dt = datetime.datetime.fromisoformat(str(pause_until).replace("Z", "+00:00"))
+        if pause_dt.tzinfo is None:
+            pause_dt = pause_dt.replace(tzinfo=datetime.timezone.utc)
+        if TODAY < pause_dt:
+            print(f"PitchAPI em pausa por quota até {pause_dt.isoformat()}; manter cache completa sem chamar a API.")
+            raise SystemExit(0)
+    except ValueError:
+        pass
+
 catalog_data = api("/leagues")
 catalog = unwrap_list(catalog_data, "leagues")
 if not catalog:
@@ -91,16 +141,6 @@ catalog_by_id = {x.get("id"): x for x in catalog if x.get("id")}
 for lid in LEAGUES:
     if lid not in catalog_by_id:
         raise SystemExit(f"Liga PitchAPI não encontrada no catálogo: {lid}")
-
-cache = {"source":"PitchAPI","updatedAt":None,"matches":{}}
-if CACHE_PATH.exists():
-    try:
-        loaded = json.loads(CACHE_PATH.read_text(encoding="utf-8"))
-        if isinstance(loaded.get("matches"), dict):
-            cache = loaded
-    except Exception as exc:
-        print(f"Cache anterior inválido; será reconstruído com cautela: {exc}")
-records = cache["matches"]
 
 fixtures = {}
 for lid, label in LEAGUES.items():
