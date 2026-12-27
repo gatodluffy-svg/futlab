@@ -809,7 +809,8 @@ for rec in records.values():
             "averagePassLength":goalkeeping.get("avg_pass_length"),
             "distributionAccuracy":goalkeeping.get("distribution_accuracy")
         }
-        profile = player_acc.setdefault(pid, {
+        profile_key = str(pid) + ":" + str(row.get("team_id") or "")
+        profile = player_acc.setdefault(profile_key, {
             "id":pid,"name":player.get("name") or raw_player.get("name"),
             "imageUrl":raw_player.get("image_url") or player.get("image_url"),
             "positionId":raw_player.get("position_id") or player.get("position_id"),
@@ -825,10 +826,11 @@ for rec in records.values():
             profile["available"][key] = profile["available"].get(key,0) + 1
 
 player_profiles = {}
-for pid, profile in player_acc.items():
+for profile_key, profile in player_acc.items():
+    pid = profile["id"]
     minutes = profile["minutes"]
     totals = profile["totals"]
-    player_profiles[pid] = {
+    player_profiles[profile_key] = {
         "id":pid,"name":profile["name"],"imageUrl":profile["imageUrl"],
         "positionId":profile["positionId"],"teamId":profile["teamId"],
         "matches":profile["matches"],"minutes":round(minutes),
