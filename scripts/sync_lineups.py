@@ -119,6 +119,23 @@ def update_history(history, matches):
         # sem dados suficientes, volta a tentar no ciclo seguinte à próxima hora
         history[tid] = {"checked": today if len(games) >= 3 else f"{today}T{now().hour}", "games": games}
 
+def retain_history_for_window(history, fixtures):
+    """Keep prior team history when no upcoming fixture is in the watch window.
+
+    With fixtures present, retain only the teams needed for those fixtures.
+    An empty window is not evidence that stored historical lineups are invalid.
+    """
+    if not fixtures:
+        return history
+    keep = {
+        str((fixture.get(key) or {}).get("id"))
+        for fixture in fixtures
+        for key in ("home_team", "away_team")
+        if (fixture.get(key) or {}).get("id") is not None
+    }
+    return {team_id: entry for team_id, entry in history.items() if team_id in keep}
+
+
 def regulars(entry):
     """Titulares em pelo menos 60% dos jogos recentes (mínimo de 3 jogos)."""
     games = (entry or {}).get("games", [])
@@ -162,8 +179,7 @@ def run_once():
             entry["usual"] = {"home": regulars(history.get(m["home_team"]["id"])),
                               "away": regulars(history.get(m["away_team"]["id"]))}
             matches[mid] = entry
-    keep = {m[k]["id"] for m in window for k in ("home_team", "away_team")}
-    history = {k: v for k, v in history.items() if k in keep}
+    history = retain_history_for_window(history, window)
     out = {
         "source": "PitchAPI",
         "updatedAt": t.isoformat(),
