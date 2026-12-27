@@ -8,6 +8,7 @@ on:
       - '.github/workflows/live-scores.yml'
       - 'scripts/sync_live_scores.py'
       - 'scripts/live_utils.py'
+      - 'scripts/api_quota.py'
 permissions:
   contents: write
 concurrency:
