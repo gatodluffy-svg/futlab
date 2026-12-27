@@ -1,5 +1,6 @@
 import json, os, time, datetime, urllib.request, urllib.parse, urllib.error, tempfile
 from pathlib import Path
+from pitchapi_utils import parse_metric_number
 
 BASE = "https://api.pitchapi.dev/v1"
 KEY = os.environ.get("PITCHAPI", "").strip()
@@ -387,10 +388,7 @@ for rec in records.values():
             for group in period.get("groups", []):
                 for item in group.get("items", []):
                     if item.get("key") == key:
-                        try:
-                            return float(str(item.get(side, "")).split()[0])
-                        except (TypeError, ValueError):
-                            return None
+                        return parse_metric_number(item, side)
         return None
     all_stats = {
         home["id"]: {"xg":metric("All","expected_goals","home"),
