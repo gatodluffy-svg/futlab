@@ -1,7 +1,19 @@
 (function(){
-  const norm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()
-    .replace(/\b(football club|soccer club|fc|afc|cf|sc|club)\b/g," ")
-    .replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
+  const aliases={
+ "sporting clube de portugal":"sporting cp","sporting cp":"sporting cp",
+ "sporting clube de braga":"braga","braga":"braga",
+ "sport lisboa e benfica":"benfica","sl benfica":"benfica","benfica":"benfica",
+ "casa pia ac":"casa pia","casa pia":"casa pia",
+ "estrela da amadora":"estrela amadora","estrela amadora":"estrela amadora",
+ "vitoria guimaraes":"vitoria","vitoria sc":"vitoria","vitoria":"vitoria",
+ "estoril praia":"estoril","estoril":"estoril"
+};
+const norm=s=>{
+ const raw=String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()
+  .replace(/\b(football club|soccer club|fc|afc|cf|sc|club)\b/g," ")
+  .replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
+ return aliases[raw]||raw;
+};
   let byName={}, pitchMatches={};
   const fmt=v=>(v===null||v===undefined||v==="")?"—":Number.isFinite(Number(v))?Number(v).toFixed(2):"—";
   const daysBetween=(a,b)=>{const x=Date.parse(a),y=Date.parse(b);return Number.isFinite(x)&&Number.isFinite(y)?Math.max(0,(x-y)/86400000):null;};
