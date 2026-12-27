@@ -84,7 +84,9 @@ function top3(match,p,remember=true){
  const lh=model?model.lh:Number(p.lh||0),la=model?model.la:Number(p.la||0);
  const home=match.home,away=match.away,h=model?.h||getTeam(home),a=model?.a||getTeam(away);
  const context=model?"PitchAPI foi incorporada com ponderação limitada ("+Math.round(model.weight*100)+"%); ":"";
- const formContext="Forma recente — "+home+": "+evidence(h)+"; "+away+": "+evidence(a)+".";
+ const restText=(label,value)=>finite(value)?label+" descanso observado: "+value.toFixed(1)+" dias":"descanso indisponível";
+ const strengthText=model?" Elo (força relativa na liga): "+model.eloDiff.toFixed(0)+" pontos. "+restText(home,model.restHome)+"; "+restText(away,model.restAway)+".":"";
+ const formContext="Forma recente — "+home+": "+evidence(h)+"; "+away+": "+evidence(a)+"."+strengthText;
  const candidates=[],add=(market,label,prob,reason)=>{if(Number.isFinite(prob))candidates.push({market,label,prob:clamp(prob,0,100),reason});};
  const pick=probs.indexOf(Math.max(...probs));
  add("Resultado",pick===0?"Vitória de "+home:pick===2?"Vitória de "+away:"Empate",probs[pick],
@@ -112,24 +114,26 @@ function top3(match,p,remember=true){
  if(Number.isFinite(lh)&&lh>0){
   const homeOne=(1-Math.exp(-lh))*100;
   const homeTwo=(1-Math.exp(-lh)*(1+lh))*100;
-  const homeFirst=(1-Math.exp(-lh*.44))*100;
+  const firstLambda=model?model.firstHalfLH:lh*.44;
+  const homeFirst=(1-Math.exp(-firstLambda))*100;
   add("Golos casa · 1+",home+" marca pelo menos 1 golo",homeOne,
    "Probabilidade estimada de "+home+" marcar no jogo: "+homeOne.toFixed(1)+"%. Golos esperados da equipa: "+lh.toFixed(2)+". "+(model?formContext:"Estimativa do modelo principal; sem amostra xG suficiente."));
   add("Golos casa · 2+",home+" marca 2 ou mais golos",homeTwo,
    "Probabilidade estimada de "+home+" marcar pelo menos 2 golos: "+homeTwo.toFixed(1)+"%, com "+lh.toFixed(2)+" golos esperados. "+(model?formContext:"Estimativa do modelo principal."));
   add("Golo casa 1.ª parte",home+" marca na 1.ª parte",homeFirst,
-   "Estimativa de "+home+" marcar antes do intervalo: "+homeFirst.toFixed(1)+"%. Usa cerca de 44% dos golos esperados do jogo como aproximação temporal; não é uma estatística específica da 1.ª parte.");
+   "Estimativa de "+home+" marcar antes do intervalo: "+homeFirst.toFixed(1)+"%. "+(model?model.firstHalfSource:"Usa cerca de 44% dos golos esperados do jogo como aproximação temporal; não é uma estatística específica da 1.ª parte."));
  }
  if(Number.isFinite(la)&&la>0){
   const awayOne=(1-Math.exp(-la))*100;
   const awayTwo=(1-Math.exp(-la)*(1+la))*100;
-  const awayFirst=(1-Math.exp(-la*.44))*100;
+  const firstLambda=model?model.firstHalfLA:la*.44;
+  const awayFirst=(1-Math.exp(-firstLambda))*100;
   add("Golos fora · 1+",away+" marca pelo menos 1 golo",awayOne,
    "Probabilidade estimada de "+away+" marcar no jogo: "+awayOne.toFixed(1)+"%. Golos esperados da equipa: "+la.toFixed(2)+". "+(model?formContext:"Estimativa do modelo principal; sem amostra xG suficiente."));
   add("Golos fora · 2+",away+" marca 2 ou mais golos",awayTwo,
    "Probabilidade estimada de "+away+" marcar pelo menos 2 golos: "+awayTwo.toFixed(1)+"%, com "+la.toFixed(2)+" golos esperados. "+(model?formContext:"Estimativa do modelo principal."));
   add("Golo fora 1.ª parte",away+" marca na 1.ª parte",awayFirst,
-   "Estimativa de "+away+" marcar antes do intervalo: "+awayFirst.toFixed(1)+"%. Usa cerca de 44% dos golos esperados do jogo como aproximação temporal; não é uma estatística específica da 1.ª parte.");
+   "Estimativa de "+away+" marcar antes do intervalo: "+awayFirst.toFixed(1)+"%. "+(model?model.firstHalfSource:"Usa cerca de 44% dos golos esperados do jogo como aproximação temporal; não é uma estatística específica da 1.ª parte."));
  }
  const seen=new Set();
  return candidates.sort((x,y)=>y.prob-x.prob).filter(x=>{if(seen.has(x.market))return false;seen.add(x.market);return true;})
