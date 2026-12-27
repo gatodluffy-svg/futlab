@@ -36,8 +36,8 @@ from scripts.api_quota import (
 class ApiQuotaTests(unittest.TestCase):
     def test_api_sports_budget_has_headroom(self):
         self.assertEqual(LIVE_FIXTURE_REQUESTS, 48)
-        self.assertEqual(LIVE_STATS_REQUESTS, 8)
-        self.assertEqual(EXTERNAL_DAILY_REQUESTS, 39)
+        self.assertEqual(LIVE_STATS_REQUESTS, 18)
+        self.assertEqual(EXTERNAL_DAILY_REQUESTS, 29)
         self.assertEqual(MAX_DAILY_REQUESTS, 95)
         self.assertLessEqual(MAX_DAILY_REQUESTS, PROVIDER_DAILY_LIMIT)
 
