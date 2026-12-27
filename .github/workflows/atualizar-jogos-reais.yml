@@ -178,7 +178,7 @@ jobs:
       - name: Construir snapshot compacto usado pela aplicação
         run: python3 build_app_data.py
       - name: Validar integridade dos dados sincronizados
-        run: python3 scripts/validate_data.py
+        run: python3 scripts/validate_data.py --strict
       - name: Avaliar baselines walk-forward (PitchAPI e histórico de resultados)
         run: |
           python3 scripts/backtest_pitchapi.py
