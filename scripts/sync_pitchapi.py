@@ -138,7 +138,9 @@ for dt, m in finished:
             retry = (TODAY - datetime.datetime.fromisoformat(last.replace("Z","+00:00"))).total_seconds() > 86400
         except Exception:
             retry = True
-    if old.get("details", {}).get("shots") and old.get("details", {}).get("advanced") and not retry:
+    if last and not retry:
+        continue
+    if all(old.get("details", {}).get(k) is not None for k in ("shots","stats","advanced","events","lineups","h2h","momentum")):
         continue
     if updated >= MAX_ENRICH:
         break
