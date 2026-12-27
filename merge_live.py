@@ -17,7 +17,13 @@ def merge_live_data(target, source):
         for match in source.get("matches", [])
         if isinstance(match, dict) and match.get("id") is not None and isinstance(match.get("live"), dict)
     }
+    lineups = {
+        str(match.get("id")): match
+        for match in source.get("matches", [])
+        if isinstance(match, dict) and match.get("id") is not None and isinstance(match.get("lineups"), list)
+    }
     updated = 0
+    lineups_updated = 0
     for match in target.get("matches", []):
         if not isinstance(match, dict):
             continue
@@ -26,10 +32,18 @@ def merge_live_data(target, source):
         if new and (not old or str(new.get("updatedAt", "")) >= str(old.get("updatedAt", ""))):
             match["live"] = new
             updated += 1
+        new_lineups = lineups.get(str(match.get("id")))
+        if new_lineups:
+            source_stamp = str(new_lineups.get("lineupsUpdatedAt") or "")
+            target_stamp = str(match.get("lineupsUpdatedAt") or "")
+            if source_stamp and source_stamp >= target_stamp:
+                match["lineups"] = new_lineups["lineups"]
+                match["lineupsUpdatedAt"] = source_stamp
+                lineups_updated += 1
     for key in ("liveUpdatedAt", "liveSource", "apiSportsLiveCache"):
         if key in source:
             target[key] = source[key]
-    return updated
+    return updated, lineups_updated
 
 
 def main(argv=None):
@@ -39,7 +53,7 @@ def main(argv=None):
     target_path, source_path = Path(args[0]), Path(args[1])
     target = json.loads(target_path.read_text(encoding="utf-8"))
     source = json.loads(source_path.read_text(encoding="utf-8"))
-    updated = merge_live_data(target, source)
+    updated, lineups_updated = merge_live_data(target, source)
     fd, temp_path = tempfile.mkstemp(prefix=target_path.stem + "-", suffix=".json", dir=str(target_path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -48,7 +62,7 @@ def main(argv=None):
     finally:
         if os.path.exists(temp_path):
             os.unlink(temp_path)
-    print(f"Estados live preservados: {updated}")
+    print(f"Estados live preservados: {updated}; onzes preservados: {lineups_updated}")
 
 
 if __name__ == "__main__":
