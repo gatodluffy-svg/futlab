@@ -192,31 +192,18 @@ const norm=s=>{
             35*Math.min((t.xgMatches||0)/8,1)+
             15*Math.min((t.matches||0)/5,1)+
             10*((t.home?.xgMatches||0)>=2||(t.away?.xgMatches||0)>=2?1:0)+
-            10*(has(t.shotsFor)&&has(t.shotsAgainst)?1:0)+
             10*(has(t.xgotFor)&&has(t.xgotAgainst)?1:0)+
             10*(has(t.elo)?1:0)+
             5*((t.firstHalfMatches||0)>=3?1:0)+
             5*(t.lastPlayed?1:0)+
             5*(has(t.possession)&&has(t.fieldTilt)?1:0)+
-            5*(has(t.finalThirdEntries)&&has(t.boxEntries)?1:0)+
-            5*(has(t.passAccuracy)&&has(t.passesIntoBox)?1:0)+
-            5*(has(t.ppda)&&has(t.directSpeed)?1:0)+
-            5*(has(t.conversionRate)||has(t.savePct)?1:0)+
-            5*(has(t.xgSetPlay)||has(t.xgAgainstSetPlay)?1:0)+
+            5*((t.saveMatches||0)>=3&&has(t.savePct)?1:0)+
+            5*(has(t.xgSetPlay)&&has(t.xgAgainstSetPlay)?1:0)+
             5*(has(t.xtTotal)&&has(t.xag)?1:0)+
-            5*(has(t.progressiveCarries)&&has(t.highTurnovers)?1:0)+
-            5*(has(t.counterpressRegains5s)||has(t.ballRecoveryTime)?1:0)+
-            5*(has(t.sequenceTime)&&has(t.directAttacks)?1:0)+
-            5*((t.shotProfileMatches||0)>=3&&has(t.shotsInsideBoxPct)?1:0)+
-            5*(has(t.distanceCoveredKm)&&has(t.sprints)?1:0)+
-            5*(has(t.bigChances)&&has(t.touchesOppBox)?1:0)+
             5*(has(t.npxgForRecent)&&has(t.npxgAgainstRecent)?1:0)+
-            5*(has(t.progressivePassDistance)&&has(t.passes)?1:0)+
-            5*((t.passNetworkMatches||0)>=2&&has(t.passNetworkCentralization)?1:0)+
-            5*((t.heatmapMatches||0)>=2&&has(t.heatmapAttackingThirdPct)?1:0)+
-            5*((t.secondHalfMatches||0)>=3&&has(t.xgSecondHalfFor)&&has(t.xgSecondHalfAgainst)?1:0)+
-            5*((t.momentumMatches||0)>=2&&has(t.momentumControlPct)?1:0);
-          const robustness=robustnessRaw/195*100;
+            5*((t.matches||0)>=5&&has(t.goalsForRecent)&&has(t.goalsAgainstRecent)?1:0)+
+            5*has(t.formPointsWeighted);
+          const robustness=robustnessRaw/130*100;
           return {coverage,robustness,available,total:checks.length,xg:t.xgMatches||0};
         };
         const hc=teamCoverage(a),ac=teamCoverage(b);
@@ -255,7 +242,7 @@ const norm=s=>{
       panel.appendChild(disclaimer);
       const checklist=document.createElement("small");
       checklist.className="pitch-xg-note";
-      checklist.textContent="Checklist: forma recente ponderada, golos, xG/xGA, remates, xGOT, conversão, defesas, casa/fora, Elo/força dos adversários, descanso, posse, controlo territorial, passes para a área, PPDA, estilo de construção/transição e xG de bolas paradas. H2H, classificação, árbitro e estádio aparecem quando a API fornece dados. Alinhamentos só são confirmados quando a API o indica. Lesões/castigos, minutos individuais, meteorologia, relvado, lotação, viagens e ambiente interno: sem feed fiável ligado. Calibração: consultar o backtest, que ainda não valida o TOP 3 completo.";
+      checklist.textContent="Entram atualmente nas probabilidades TOP 3: xG/xGA e npxG, xGOT, forma e golos recentes, divisão casa/fora, Elo, xT/xAG, xG de bolas paradas, percentagem de defesas validada, posse/controlo territorial e descanso. A primeira parte usa xG específico quando há amostra. Dados recolhidos mas apenas contextuais (não alteram ainda as probabilidades): H2H, classificação, momentum, heatmaps, rede de passes, carga física, duelos/cartões, estilo tático, forma individual, árbitro, estádio, meteorologia, lesões, odds e previsão externa. Alinhamentos só são confirmados quando a API o indica. A confiança avalia a robustez dos inputs do modelo; a cobertura inclui também indicadores contextuais. O backtest ainda não valida o TOP 3 completo.";
       panel.appendChild(checklist);
       if(backtest){
         const bt=document.createElement("small");
