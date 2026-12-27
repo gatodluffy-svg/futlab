@@ -144,8 +144,13 @@ if CATALOG_PATH.exists():
         saved_at = datetime.datetime.fromisoformat(str(saved_catalog.get("updatedAt") or "").replace("Z", "+00:00"))
         saved_leagues = saved_catalog.get("leagues") or []
         saved_by_id = {x.get("id"): x for x in saved_leagues if isinstance(x, dict) and x.get("id")}
-        if (TODAY - saved_at).total_seconds() < 7 * 86400 and all(lid in saved_by_id for lid in LEAGUES):
-            catalog = saved_leagues
+        catalog_age = (TODAY - saved_at).total_seconds()
+        if 0 <= catalog_age < 7 * 86400 and all(lid in saved_by_id for lid in LEAGUES):
+            catalog = [saved_by_id[lid] for lid in LEAGUES]
+            atomic_json(CATALOG_PATH, {
+                "source": "PitchAPI", "updatedAt": saved_catalog.get("updatedAt"),
+                "leagueCount": len(catalog), "leagues": catalog
+            })
     except (OSError, ValueError, TypeError):
         catalog = None
 if catalog is None:
