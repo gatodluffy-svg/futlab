@@ -25,6 +25,16 @@ if MAX_DAILY_REQUESTS > PROVIDER_DAILY_LIMIT:
     raise RuntimeError("API-Sports daily request budget exceeds provider limit.")
 
 
+def is_plan_access_error(errors):
+    """Return True when the provider explicitly denies data under the current plan."""
+    message = str(errors or "").lower()
+    return (
+        "free plans do not have access to this season" in message
+        or ("plan" in message and "does not have access" in message)
+        or ("plan" in message and "not available for this season" in message)
+    )
+
+
 def _parse_utc(value):
     """Parse an ISO timestamp into an aware UTC datetime."""
     from datetime import datetime, timezone
