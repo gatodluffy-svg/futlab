@@ -22,3 +22,18 @@ assert.equal(fractional.find(x => x.market === "Resultado").prob, 55, "normaliza
 assert.deepEqual(window.FutLabTop3(match, { ...input, probs: [0, 0, 0] }, false), [], "rejeita distribuição sem probabilidade");
 assert.deepEqual(window.FutLabTop3(match, { ...input, probs: [-0.1, 0.6, 0.5] }, false), [], "rejeita probabilidades negativas");
 console.log("TOP3 MODEL TESTS: PASS");
+
+const liveWithoutStats = { ...match, live: { status: "1H", elapsed: 24, stats: [] } };
+assert.deepEqual(window.FutLabTop3(liveWithoutStats, input, false), [], "não apresenta mercados pré-jogo como sugestões live sem estatísticas");
+const liveWithStats = { ...match, live: { status: "1H", elapsed: 24, stats: [
+  { team: "Casa Teste", corners: 4, shotsTotal: 8 },
+  { team: "Fora Teste", corners: 1, shotsTotal: 5 }
+] } };
+const livePicks = window.FutLabTop3(liveWithStats, input, false);
+assert.ok(livePicks.length > 0 && livePicks.length <= 2, "live devolve no máximo duas sugestões");
+assert.ok(livePicks.every(x => x.reason.startsWith("LIVE · ")), "todas as sugestões live estão identificadas");
+const staleLive = { ...match, live: { ...liveWithStats.live, status: "STALE" } };
+assert.deepEqual(window.FutLabTop3(staleLive, input, false), [], "não sugere apostas num jogo sem estado live confirmado");
+
+assert.ok(window.FutLabTop3(liveWithStats, null, false).length > 0, "mercados live não dependem de previsão pré-jogo");
+assert.deepEqual(window.FutLabTop3(staleLive, null, false), [], "um estado antigo sem confirmação também não sugere mercados");

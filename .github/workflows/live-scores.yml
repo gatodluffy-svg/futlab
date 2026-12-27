@@ -7,6 +7,8 @@ on:
     paths:
       - '.github/workflows/live-scores.yml'
       - 'scripts/sync_live_scores.py'
+      - 'scripts/live_utils.py'
+      - 'scripts/api_quota.py'
 permissions:
   contents: write
 concurrency:
@@ -34,9 +36,13 @@ jobs:
           if not os.environ.get("APIFOOTBALL_KEY","").strip():
               print("Live sync disabled: configure APIFOOTBALL_KEY in repository Actions secrets.")
               raise SystemExit(0)
-          assert d.get("liveUpdatedAt")
-          json.load(open("api-sports-live-cache.json",encoding="utf-8"))
-          print("Live data and persistent API quota cache validated.")
+          cache=json.load(open("api-sports-live-cache.json",encoding="utf-8"))
+          if d.get("liveUpdatedAt"):
+              print("Última resposta live válida:", d["liveUpdatedAt"])
+          else:
+              print("API sem resposta live válida; não foi criada uma data/hora artificial.")
+          assert isinstance(cache,dict)
+          print("Dados e cache persistente da quota validados.")
           PY
           cp data.json /tmp/futlab-live-data.json
           cp api-sports-live-cache.json /tmp/futlab-live-cache.json

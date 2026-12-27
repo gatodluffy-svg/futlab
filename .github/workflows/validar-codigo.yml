@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'tests/*.js'
+      - 'tests/*.py'
       - 'bets.js'
       - 'pitchapi.js'
       - 'index.html'
@@ -20,6 +21,7 @@ on:
   pull_request:
     paths:
       - 'tests/*.js'
+      - 'tests/*.py'
       - 'pitchapi-baseline.json'
       - 'bets.js'
       - 'pitchapi.js'
@@ -37,6 +39,8 @@ jobs:
         uses: actions/checkout@v4
       - name: Validar Python
         run: python3 -m py_compile scripts/*.py
+      - name: Testes unitários Python
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Validar JavaScript
         run: |
           node --check bets.js

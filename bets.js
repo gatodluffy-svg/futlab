@@ -145,7 +145,7 @@ function evidence(t){
 }
 function liveTop2(match){
  const live=match&&match.live, minute=Number(live?.elapsed), status=String(live?.status||"").toUpperCase();
- if(!live||!Number.isFinite(minute)||minute<1||minute>120||!["1H","HT","2H","ET","BT","LIVE","P","SUSP"].includes(status))return null;
+ if(!live||!Number.isFinite(minute)||minute<1||minute>120||!["1H","HT","2H","ET","BT","LIVE","P","SUSP","INT"].includes(status))return null;
  const stats=Array.isArray(live.stats)?live.stats:[], find=team=>stats.find(x=>norm(x.team)===norm(team))||{};
  const h=find(match.home),a=find(match.away),hc=finite(h.corners)?h.corners:null,ac=finite(a.corners)?a.corners:null,hs=finite(h.shotsTotal)?h.shotsTotal:null,as=finite(a.shotsTotal)?a.shotsTotal:null;
  const totalCorners=hc!==null&&ac!==null?hc+ac:null,totalShots=hs!==null&&as!==null?hs+as:null,candidates=[];
@@ -163,6 +163,7 @@ function liveTop2(match){
   for(const line of [17.5,19.5,21.5,23.5,25.5]){
    const k=Math.floor(line),over=clamp(1-cdf(Math.max(0,mean-totalShots),k-totalShots),0,1)*100;
    candidates.push({market:"Remates live O"+line,label:"Mais de "+line+" remates",prob:over,reason:"LIVE aos "+minute+"′: "+totalShots+" remates atuais. Projeção total regularizada por média de referência; não é certeza."});
+   candidates.push({market:"Remates live U"+line,label:"Menos de "+line+" remates",prob:100-over,reason:"LIVE aos "+minute+"′: "+totalShots+" remates atuais. Projeção total regularizada por média de referência; não é certeza."});
   }
  }
  const picks=candidates.filter(x=>x.prob>=50).sort((x,y)=>y.prob-x.prob),out=[];
@@ -170,8 +171,9 @@ function liveTop2(match){
  return out.map((x,i)=>({...x,rank:i+1,prob:Math.round(x.prob*10)/10,reason:"LIVE · "+x.reason}));
 }
 function top3(match,p,remember=true){
- if(!match||!p||!Array.isArray(p.probs)||p.probs.length!==3)return [];
- if(match.live){const livePicks=liveTop2(match);if(livePicks&&livePicks.length)return livePicks;}
+ if(!match)return [];
+ if(match.live)return liveTop2(match)||[];
+ if(!p||!Array.isArray(p.probs)||p.probs.length!==3)return [];
  const raw=p.probs.map(Number);if(raw.some(v=>!Number.isFinite(v)||v<0))return [];const baseSum=raw.reduce((x,y)=>x+y,0);if(!(baseSum>0))return [];const base=raw.map(v=>v/baseSum*100);
  if(remember){g.__FutLabTop3Records=g.__FutLabTop3Records||{};g.__FutLabTop3Records[norm(match.home)+"|"+norm(match.away)]={match,p};}
  const model=statsModel(match,p),probs=model?model.probs:base;
