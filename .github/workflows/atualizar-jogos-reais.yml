@@ -11,7 +11,7 @@ permissions:
   contents: write
 concurrency:
   group: futlab-data-sync
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   atualizar:
     runs-on: ubuntu-latest
