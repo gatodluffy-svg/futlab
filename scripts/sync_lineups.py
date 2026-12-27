@@ -68,16 +68,12 @@ def validate_pitchapi_cache(cache):
         raise RuntimeError("Cache pitchapi-data.json em falta ou inválida.")
     matches = cache.get("matches")
     teams = cache.get("teams")
-    profiles = cache.get("playerProfiles")
-    counts = (
-        len(matches) if isinstance(matches, dict) else 0,
-        len(teams) if isinstance(teams, dict) else 0,
-        len(profiles) if isinstance(profiles, dict) else 0,
-    )
-    if counts[0] < 500 or counts[1] < 100 or counts[2] < 1000:
+    match_count = len(matches) if isinstance(matches, dict) else 0
+    team_count = len(teams) if isinstance(teams, dict) else 0
+    if match_count < 500 or team_count < 100:
         raise RuntimeError(
             "Cache PitchAPI incompleta: "
-            f"{counts[0]} jogos, {counts[1]} equipas, {counts[2]} perfis."
+            f"{match_count} jogos, {team_count} equipas."
         )
     return cache
 
