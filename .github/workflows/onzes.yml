@@ -7,7 +7,7 @@ permissions:
   contents: write
 concurrency:
   group: futlab-onzes
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  cancel-in-progress: false
 jobs:
   onzes:
     if: github.ref == 'refs/heads/main'
