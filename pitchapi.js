@@ -88,18 +88,72 @@ const norm=s=>{
       absences.className="pitch-xg-note";
       absences.textContent="Lesões e suspensões: sem feed fiável disponível nesta integração; não são presumidas.";
       panel.appendChild(absences);
-      // Make the data coverage visible alongside TOP 3; bets.js incorporates available xG metrics.
+      // Avaliação transparente: robustez da análise e cobertura dos dados são dimensões diferentes.
       const top3=card.querySelector(".top3bets");
-      if(top3 && !top3.querySelector(".pitch-context-note")){
-        const note=document.createElement("p");
-        note.className="pitch-context-note";
-        const describe=(name,t)=>{
-          if(!t) return name+": sem amostra PitchAPI";
-          const form=(t.form||"").split("").join(" · ") || "sem forma";
-          return name+": "+form+" ("+(t.wins??0)+"V "+(t.draws??0)+"E "+(t.losses??0)+"D), xG "+fmt(t.xgFor)+", xGA "+fmt(t.xgAgainst)+", "+(t.xgMatches||0)+" jogos com xG";
+      if(top3 && !top3.querySelector(".pitch-assessment")){
+        const level=value=>{
+          if(value<20)return {label:"Muito baixa",color:"#9b1c1c"};
+          if(value<40)return {label:"Baixa",color:"#e36b6b"};
+          if(value<60)return {label:"Moderada",color:"#d39a32"};
+          if(value<80)return {label:"Boa",color:"#91c99a"};
+          return {label:"Muito boa",color:"#247747"};
         };
-        note.textContent="Análise combinada — "+describe(names[0],a)+"; "+describe(names[1],b)+". Quando existe amostra xG suficiente, o TOP 3 combina estes dados com o modelo principal, com ponderação limitada. Sem dados suficientes, mantém a estimativa base." ;
-        top3.insertBefore(note,top3.querySelector(".top3-list")||top3.firstChild);
+        const has=(v)=>v!==null&&v!==undefined&&Number.isFinite(Number(v));
+        const teamCoverage=t=>{
+          if(!t)return {coverage:0,robustness:0,available:0,total:9,xg:0};
+          const checks=[
+            (t.matches||0)>=3,
+            has(t.goalsFor)&&has(t.goalsAgainst),
+            (t.xgMatches||0)>=1&&has(t.xgFor)&&has(t.xgAgainst),
+            has(t.shotsFor)&&has(t.shotsAgainst),
+            has(t.xgotFor)&&has(t.xgotAgainst),
+            !!((t.home?.matches||0)+(t.away?.matches||0)),
+            has(t.elo),
+            (t.firstHalfMatches||0)>=1&&has(t.xgFirstHalfFor)&&has(t.xgFirstHalfAgainst),
+            !!t.lastPlayed
+          ];
+          const available=checks.filter(Boolean).length;
+          const coverage=available/checks.length*100;
+          const robustness=
+            35*Math.min((t.xgMatches||0)/8,1)+
+            15*Math.min((t.matches||0)/5,1)+
+            10*((t.home?.xgMatches||0)>=2||(t.away?.xgMatches||0)>=2?1:0)+
+            10*(has(t.shotsFor)&&has(t.shotsAgainst)?1:0)+
+            10*(has(t.xgotFor)&&has(t.xgotAgainst)?1:0)+
+            10*(has(t.elo)?1:0)+
+            5*((t.firstHalfMatches||0)>=3?1:0)+
+            5*(t.lastPlayed?1:0);
+          return {coverage,robustness,available,total:checks.length,xg:t.xgMatches||0};
+        };
+        const hc=teamCoverage(a),ac=teamCoverage(b);
+        const coverage=(hc.coverage+ac.coverage)/2;
+        const robustness=(hc.robustness+ac.robustness)/2;
+        const covLevel=level(coverage),robLevel=level(robustness);
+        const assessment=document.createElement("div");
+        assessment.className="pitch-assessment";
+        const heading=document.createElement("strong");
+        heading.textContent="Qualidade da análise";
+        assessment.appendChild(heading);
+        const makeRow=(label,result,detail)=>{
+          const row=document.createElement("div");row.className="pitch-assessment-row";
+          const left=document.createElement("span");left.textContent=label;
+          const right=document.createElement("span");right.className="pitch-level";
+          right.style.background=result.color;right.textContent=result.label;
+          row.append(left,right);assessment.appendChild(row);
+          const small=document.createElement("small");small.textContent=detail;assessment.appendChild(small);
+        };
+        makeRow("Confiança da análise",robLevel,
+          "Baseada na dimensão das amostras e na consistência dos indicadores — não é a probabilidade da aposta.");
+        makeRow("Cobertura dos dados",covLevel,
+          "Indicadores disponíveis: "+(hc.available+ac.available)+" de "+(hc.total+ac.total)+
+          " · amostra xG: "+hc.xg+" jogos ("+names[0]+") e "+ac.xg+" jogos ("+names[1]+").");
+        const note=document.createElement("small");
+        note.className="pitch-assessment-note";
+        note.textContent="Escala: muito baixa → baixa → moderada → boa → muito boa. Dados em falta reduzem a avaliação; não são estimados nem tratados como zero.";
+        assessment.appendChild(note);
+        const disclaimer=top3.querySelector(".top3-disclaimer");
+        if(disclaimer)disclaimer.insertAdjacentElement("afterend",assessment);
+        else top3.appendChild(assessment);
       }
       const disclaimer=document.createElement("small");
       disclaimer.className="pitch-xg-note";
