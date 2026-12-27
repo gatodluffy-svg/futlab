@@ -49,6 +49,12 @@
     const confirmedLineups = Object.values(lineupMatches).filter(entry =>
       entry?.home?.confirmed && entry?.away?.confirmed
     ).length;
+    // A recent file heartbeat does not make old cached predictions fresh.
+    const staleLineupEntries = Object.values(lineupMatches).filter(entry => {
+      if (entry?.home?.confirmed && entry?.away?.confirmed) return false;
+      const checkedAge = age(entry?.checkedAt, now);
+      return checkedAge > LINEUPS_STALE_MS || checkedAge < -5 * 60 * 1000;
+    }).length;
 
     const teamCount = Object.keys(pitchData?.teams || {}).length;
     const profileCount = Object.keys(pitchData?.playerProfiles || {}).length;
@@ -61,7 +67,7 @@
     const pitchQuotaPaused = Number.isFinite(quotaPauseTime) && quotaPauseTime > now;
     const staleData = dataAge > DATA_STALE_MS || dataAge < -5 * 60 * 1000;
     const stalePitch = !pitchData || pitchAge > DATA_STALE_MS || pitchAge < -5 * 60 * 1000;
-    const staleLineups = !checkedAt || lineupAge > LINEUPS_STALE_MS || lineupAge < -5 * 60 * 1000;
+    const staleLineups = !checkedAt || lineupAge > LINEUPS_STALE_MS || lineupAge < -5 * 60 * 1000 || staleLineupEntries > 0;
     const staleLive = calendarLive.length > 0 &&
       (liveAge > LIVE_STALE_MS || missingLiveFeed > 0);
     const staleLiveStats = activeLive.length > 0 && freshStats < activeLive.length;
@@ -86,7 +92,8 @@
       (activeLive.length ? " · estatísticas recentes " + freshStats + "/" + activeLive.length : "");
     const lineupLabel = "Onzes: " + Object.keys(lineupMatches).length +
       " jogos na janela · " + confirmedLineups + " confirmados · histórico de " +
-      Object.keys(history).length + " equipas · verificado " + fmt(checkedAt);
+      Object.keys(history).length + " equipas · última verificação " + fmt(checkedAt) +
+      (staleLineupEntries ? " · " + staleLineupEntries + " previsões antigas" : "");
     const pitchLabel = "PitchAPI: " + teamCount + " equipas · " +
       profileCount.toLocaleString("pt-PT") + " perfis · " + pitchMatches +
       " jogos futuros · snapshot " + fmt(pitchData?.updatedAt) +
@@ -119,6 +126,7 @@
         freshStats,
         lineups: Object.keys(lineupMatches).length,
         confirmedLineups,
+        staleLineupEntries,
         historyTeams: Object.keys(history).length,
         teams: teamCount,
         profiles: profileCount,
