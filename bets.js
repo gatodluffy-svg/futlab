@@ -54,11 +54,11 @@ function statsModel(match,p){
  const base=p.probs.map(Number),sum=base.reduce((x,y)=>x+y,0)||100;
  const probs=base.map((v,i)=>clamp((v/sum*100)*(1-weight)+outcomes[i]*100*weight,0,100));
  const total=probs.reduce((x,y)=>x+y,0)||100;
- const hFirst=hVenue&&hVenue.matches>=2&&finite(hVenue.xgFirstHalfFor)?hVenue.xgFirstHalfFor:h.xgFirstHalfFor;
- const aFirst=aVenue&&aVenue.matches>=2&&finite(aVenue.xgFirstHalfFor)?aVenue.xgFirstHalfFor:a.xgFirstHalfFor;
- const hFirstAgainst=hVenue&&hVenue.matches>=2&&finite(hVenue.xgFirstHalfAgainst)?hVenue.xgFirstHalfAgainst:h.xgFirstHalfAgainst;
- const aFirstAgainst=aVenue&&aVenue.matches>=2&&finite(aVenue.xgFirstHalfAgainst)?aVenue.xgFirstHalfAgainst:a.xgFirstHalfAgainst;
- const firstHalfReady=(h.matches>=3&&a.matches>=3&&finite(hFirst)&&finite(aFirst)&&finite(hFirstAgainst)&&finite(aFirstAgainst));
+ const hFirst=hVenue&&hVenue.firstHalfMatches>=2&&finite(hVenue.xgFirstHalfFor)?hVenue.xgFirstHalfFor:h.xgFirstHalfFor;
+ const aFirst=aVenue&&aVenue.firstHalfMatches>=2&&finite(aVenue.xgFirstHalfFor)?aVenue.xgFirstHalfFor:a.xgFirstHalfFor;
+ const hFirstAgainst=hVenue&&hVenue.firstHalfMatches>=2&&finite(hVenue.xgFirstHalfAgainst)?hVenue.xgFirstHalfAgainst:h.xgFirstHalfAgainst;
+ const aFirstAgainst=aVenue&&aVenue.firstHalfMatches>=2&&finite(aVenue.xgFirstHalfAgainst)?aVenue.xgFirstHalfAgainst:a.xgFirstHalfAgainst;
+ const firstHalfReady=(h.firstHalfMatches>=3&&a.firstHalfMatches>=3&&finite(hFirst)&&finite(aFirst)&&finite(hFirstAgainst)&&finite(aFirstAgainst));
  const firstHalfLH=firstHalfReady?clamp((hFirst+aFirstAgainst)/2,.05,2.5):lh*.44;
  const firstHalfLA=firstHalfReady?clamp((aFirst+hFirstAgainst)/2,.05,2.5):la*.44;
  const restHome=daysBetween(match.date,h.lastPlayed),restAway=daysBetween(match.date,a.lastPlayed);
