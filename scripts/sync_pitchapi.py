@@ -103,6 +103,10 @@ for cached_match in records.values():
             details.pop(key, None)
     for key in ("playerDetailsFetchedAt", "playerDetailsVersion", "playerDetailsRetry"):
         cached_match.pop(key, None)
+    context = cached_match.get("context") or {}
+    for key in ("apiFootball", "weather", "summary", "h2h", "refereeProfile"):
+        context.pop(key, None)
+    cached_match["context"] = context
 
 def complete_cache():
     return len(records) >= 500 and len(cache.get("teams") or {}) >= 100
