@@ -1,114 +1,173 @@
 #!/usr/bin/env python3
-"""Refresh FutLab live scores via API-Sports with a persistent daily quota/cache."""
-import datetime, json, os, urllib.request, tempfile, re, unicodedata, time
+"""Sync live scores from API-Sports with a persistent daily cache and quota cap."""
+import datetime, hashlib, json, os, re, tempfile, unicodedata, urllib.request
 from pathlib import Path
+from urllib.parse import urlencode
 
-KEY=os.environ.get("APIFOOTBALL_KEY","").strip()
-BASE="https://v3.football.api-sports.io"
-UTC=datetime.timezone.utc
-NOW=datetime.datetime.now(UTC)
-TODAY=NOW.date().isoformat()
-LIVE_DAILY_LIMIT=40
-STATS_DAILY_LIMIT=10
-LIVE_TTL_SECONDS=25*60
-STATS_TTL_SECONDS=2*60*60
+KEY = os.environ.get("APIFOOTBALL_KEY", "").strip()
+BASE = "https://v3.football.api-sports.io"
+DATA_PATH = Path("data.json")
+CACHE_PATH = Path("api-sports-live-cache.json")
+LIVE_DAILY_LIMIT = 40
+STATS_DAILY_LIMIT = 10
+LIVE_TTL_SECONDS = 25 * 60
+STATS_TTL_SECONDS = 2 * 60 * 60
+UTC = datetime.timezone.utc
+NOW = datetime.datetime.now(UTC)
+TODAY = NOW.date().isoformat()
+
+def norm(value):
+    value = unicodedata.normalize("NFKD", str(value or ""))
+    value = "".join(c for c in value if not unicodedata.combining(c)).lower()
+    value = re.sub(r"\b(football club|soccer club|fc|afc|cf|sc|club)\b", " ", value)
+    value = re.sub(r"[^a-z0-9]+", " ", value)
+    return re.sub(r"\s+", " ", value).strip()
+
+def parse_dt(value):
+    try:
+        dt = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        return dt.astimezone(UTC)
+    except (TypeError, ValueError):
+        return None
+
+def atomic_json(path, value):
+    fd, temp = tempfile.mkstemp(prefix=path.stem + "-", suffix=".json", dir=".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(value, handle, ensure_ascii=False, separators=(",", ":"))
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+def request_json(endpoint, params=None, timeout=30):
+    url = BASE + "/" + endpoint.lstrip("/")
+    if params:
+        url += "?" + urlencode(params)
+    req = urllib.request.Request(url, headers={
+        "x-apisports-key": KEY, "Accept": "application/json", "User-Agent": "FutLab/1.0"
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if payload.get("errors"):
+        raise RuntimeError("API-Sports error: " + str(payload["errors"])[:180])
+    return payload.get("response") or []
+
+def fixture_stats(fixture_id):
+    rows = []
+    for team_row in request_json("fixtures/statistics", {"fixture": fixture_id}, timeout=20):
+        values = {}
+        for item in team_row.get("statistics") or []:
+            kind, value = str(item.get("type") or "").lower(), item.get("value")
+            if isinstance(value, str) and value.endswith("%"):
+                value = value[:-1]
+            try:
+                value = float(value) if value is not None else None
+            except (TypeError, ValueError):
+                value = None
+            if "corner" in kind: values["corners"] = value
+            elif "total shots" in kind: values["shotsTotal"] = value
+            elif "shots on goal" in kind: values["shotsOnTarget"] = value
+            elif "possession" in kind: values["possession"] = value
+            elif "yellow cards" in kind: values["yellowCards"] = value
+            elif "red cards" in kind: values["redCards"] = value
+        rows.append({"team": (team_row.get("team") or {}).get("name"), **values})
+    return rows
+
 if not KEY:
     print("Live sync skipped: APIFOOTBALL_KEY missing.")
     raise SystemExit(0)
+if not DATA_PATH.exists():
+    raise SystemExit("data.json em falta; não é possível sincronizar live.")
 
-def norm(s):
-    s=unicodedata.normalize("NFKD",str(s or "")); s="".join(c for c in s if not unicodedata.combining(c)).lower()
-    s=re.sub(r"\b(football club|soccer club|fc|afc|cf|sc|club)\\b"," ",s)
-    return re.sub(r"\s+"," ",re.sub(r"[^a-z0-9]+"," ",s)).strip()
-
-def parse_dt(s):
+data = json.loads(DATA_PATH.read_text(encoding="utf-8"))
+if not isinstance(data.get("matches"), list) or not data["matches"]:
+    raise SystemExit("data.json não contém uma lista de jogos válida.")
+cache = {}
+if CACHE_PATH.exists():
     try:
-        return datetime.datetime.fromisoformat(str(s).replace("Z","+00:00")).astimezone(UTC)
-    except Exception:
-        return None
+        cache = json.loads(CACHE_PATH.read_text(encoding="utf-8"))
+        if not isinstance(cache, dict): cache = {}
+    except (OSError, json.JSONDecodeError):
+        print("Cache live inválida; reconstruída sem apagar data.json.")
+key_hash = hashlib.sha256(KEY.encode()).hexdigest()
+if cache.get("keyHash") != key_hash:
+    cache = {"keyHash": key_hash}
+if cache.get("quotaDate") != TODAY:
+    cache.update({"quotaDate": TODAY, "liveCalls": 0, "statsCalls": 0})
+cache.setdefault("fixtureStats", {})
 
-def request_json(endpoint, params=None, timeout=30):
-    url=BASE+"/"+endpoint.lstrip("/")
-    if params:
-        from urllib.parse import urlencode
-        url += "?"+urlencode(params)
-    req=urllib.request.Request(url,headers={"x-apisports-key":KEY,"Accept":"application/json","User-Agent":"FutLab/1.0"})
-    with urllib.request.urlopen(req,timeout=timeout) as response:
-        payload=json.loads(response.read().decode("utf-8"))
-    if payload.get("errors"):
-        raise RuntimeError("API-Sports error: "+str(payload["errors"])[:180])
-    return payload.get("response") or []
-
-def fixture_stats(fid):
-    result=[]
-    for teamrow in request_json("fixtures/statistics",{"fixture":fid},timeout=20):
-        team=(teamrow.get("team") or {}).get("name"); vals={}
-        for item in teamrow.get("statistics") or []:
-            key=str(item.get("type") or "").lower(); val=item.get("value")
-            if isinstance(val,str) and val.endswith("%"): val=val[:-1]
-            try: val=float(val) if val is not None else None
-            except (TypeError,ValueError): val=None
-            if "corner" in key: vals["corners"]=val
-            elif "total shots" in key: vals["shotsTotal"]=val
-            elif "shots on goal" in key: vals["shotsOnTarget"]=val
-            elif "possession" in key: vals["possession"]=val
-            elif "yellow cards" in key: vals["yellowCards"]=val
-            elif "red cards" in key: vals["redCards"]=val
-        result.append({"team":team,**vals})
-    return result
-
-p=json.loads(Path("data.json").read_text(encoding="utf-8"))
-cache=p.setdefault("apiSportsLiveCache",{})
-key_hash=__import__("hashlib").sha256(KEY.encode()).hexdigest()
-if cache.get("keyHash")!=key_hash:
-    cache.clear(); cache["keyHash"]=key_hash
-if cache.get("quotaDate")!=TODAY:
-    cache["quotaDate"]=TODAY; cache["liveCalls"]=0; cache["statsCalls"]=0
-last_live=parse_dt(cache.get("liveFetchedAt"))
-if last_live and (NOW-last_live).total_seconds()<LIVE_TTL_SECONDS:
-    rows=cache.get("liveRows") or []
-    print("Using live endpoint cache; last fetch",cache.get("liveFetchedAt"))
-elif int(cache.get("liveCalls",0))>=LIVE_DAILY_LIMIT:
-    rows=cache.get("liveRows") or []
-    print("Daily live endpoint budget reached; reusing cached scores.")
+last_live = parse_dt(cache.get("liveFetchedAt"))
+if last_live and (NOW-last_live).total_seconds() < LIVE_TTL_SECONDS:
+    live_rows = cache.get("liveRows") or []
+    print("Live fixtures: cache válido, sem pedido à API.")
+elif int(cache.get("liveCalls", 0)) >= LIVE_DAILY_LIMIT:
+    live_rows = cache.get("liveRows") or []
+    print("Teto diário de fixtures live atingido; reutilizado cache.")
 else:
+    # Count before sending: failed requests also consume provider quota.
+    cache["liveCalls"] = int(cache.get("liveCalls", 0)) + 1
     try:
-        rows=request_json("fixtures",{"live":"all"})
-        cache["liveRows"]=rows; cache["liveFetchedAt"]=NOW.isoformat()
-        cache["liveCalls"]=int(cache.get("liveCalls",0))+1
-        print("Live fixtures fetched directly from API-Sports.")
+        live_rows = request_json("fixtures", {"live": "all"})
+        cache["liveRows"] = live_rows
+        cache["liveFetchedAt"] = NOW.isoformat()
+        print("Live fixtures obtidos diretamente de API-Sports.")
     except Exception as exc:
-        rows=cache.get("liveRows") or []
-        print("Live request failed; using cached response:",str(exc)[:180])
+        live_rows = cache.get("liveRows") or []
+        print("Pedido live falhou; cache usado:", str(exc)[:180])
 
-updated=0
-for row in rows:
-    teams=row.get("teams") or {}; h=teams.get("home") or {}; a=teams.get("away") or {}; fx=row.get("fixture") or {}
-    score=row.get("goals") or {}; status=fx.get("status") or {}; kickoff=parse_dt(fx.get("date"))
-    events=[{"minute":(x.get("time") or {}).get("elapsed"),"extra":(x.get("time") or {}).get("extra"),"team":(x.get("team") or {}).get("name"),"player":(x.get("player") or {}).get("name"),"assist":(x.get("assist") or {}).get("name"),"type":x.get("type"),"detail":x.get("detail")} for x in row.get("events") or []]
-    for m in p.get("matches") or []:
-        if norm(m.get("home"))!=norm(h.get("name")) or norm(m.get("away"))!=norm(a.get("name")): continue
-        md=parse_dt(m.get("date"))
-        if kickoff and md and abs((kickoff-md).total_seconds())>21600: continue
-        fid=str(fx.get("id") or "")
-        stat_cache=cache.setdefault("fixtureStats",{}).get(fid,{})
-        stat_time=parse_dt(stat_cache.get("fetchedAt"))
-        stats=stat_cache.get("data") or []
-        can_refresh=(not stat_time or (NOW-stat_time).total_seconds()>=STATS_TTL_SECONDS)
-        if can_refresh and int(cache.get("statsCalls",0))<STATS_DAILY_LIMIT:
+updated = 0
+for row in live_rows:
+    teams = row.get("teams") or {}
+    home, away = teams.get("home") or {}, teams.get("away") or {}
+    fixture = row.get("fixture") or {}
+    score, status = row.get("goals") or {}, fixture.get("status") or {}
+    kickoff = parse_dt(fixture.get("date"))
+    events = [{
+        "minute": (event.get("time") or {}).get("elapsed"),
+        "extra": (event.get("time") or {}).get("extra"),
+        "team": (event.get("team") or {}).get("name"),
+        "player": (event.get("player") or {}).get("name"),
+        "assist": (event.get("assist") or {}).get("name"),
+        "type": event.get("type"), "detail": event.get("detail")
+    } for event in row.get("events") or []]
+    for match in data["matches"]:
+        if norm(match.get("home")) != norm(home.get("name")) or norm(match.get("away")) != norm(away.get("name")):
+            continue
+        match_dt = parse_dt(match.get("date"))
+        if kickoff and match_dt and abs((kickoff-match_dt).total_seconds()) > 6*3600:
+            continue
+        fixture_id = str(fixture.get("id") or "")
+        stats_cache = cache["fixtureStats"].get(fixture_id) or {}
+        stats_time = parse_dt(stats_cache.get("fetchedAt"))
+        stats = stats_cache.get("data") or []
+        should_refresh = not stats_time or (NOW-stats_time).total_seconds() >= STATS_TTL_SECONDS
+        if should_refresh and int(cache.get("statsCalls", 0)) < STATS_DAILY_LIMIT:
+            cache["statsCalls"] = int(cache.get("statsCalls", 0)) + 1
             try:
-                stats=fixture_stats(fid)
-                cache.setdefault("fixtureStats",{})[fid]={"fetchedAt":NOW.isoformat(),"data":stats}
-                cache["statsCalls"]=int(cache.get("statsCalls",0))+1
+                stats = fixture_stats(fixture_id)
+                cache["fixtureStats"][fixture_id] = {"fetchedAt": NOW.isoformat(), "data": stats}
             except Exception as exc:
-                print("Live stats unavailable; using cached stats:",str(exc)[:140])
-        m["live"]={"stats":stats,"fixtureId":fx.get("id"),"status":status.get("short"),"statusLong":status.get("long"),"elapsed":status.get("elapsed"),"extra":status.get("extra"),"updatedAt":NOW.isoformat(),"homeScore":score.get("home"),"awayScore":score.get("away"),"events":events}
-        updated+=1; break
-p["liveUpdatedAt"]=NOW.isoformat(); p["liveSource"]="API-Sports"
-fd,tmp=tempfile.mkstemp(prefix="live-",suffix=".json",dir=".")
-try:
-    with os.fdopen(fd,"w",encoding="utf-8") as f: json.dump(p,f,ensure_ascii=False,separators=(",",":"))
-    os.replace(tmp,"data.json")
-finally:
-    if os.path.exists(tmp): os.unlink(tmp)
-print(json.dumps({"apiLiveFixtures":len(rows),"updatedMatches":updated,"liveCallsToday":cache.get("liveCalls"),"statsCallsToday":cache.get("statsCalls"),"liveDailyCap":LIVE_DAILY_LIMIT,"statsDailyCap":STATS_DAILY_LIMIT},ensure_ascii=False))
+                print("Estatísticas live falharam; cache usado:", str(exc)[:140])
+        match["live"] = {
+            "stats": stats, "fixtureId": fixture.get("id"),
+            "status": status.get("short"), "statusLong": status.get("long"),
+            "elapsed": status.get("elapsed"), "extra": status.get("extra"),
+            "updatedAt": cache.get("liveFetchedAt") or NOW.isoformat(), "homeScore": score.get("home"),
+            "awayScore": score.get("away"), "events": events
+        }
+        updated += 1
+        break
+
+data["liveUpdatedAt"] = cache.get("liveFetchedAt") or NOW.isoformat()
+data["liveSource"] = "API-Sports"
+atomic_json(DATA_PATH, data)
+atomic_json(CACHE_PATH, cache)
+print(json.dumps({
+    "liveFixturesReturned": len(live_rows), "matchesUpdated": updated,
+    "liveRequestsToday": cache.get("liveCalls"), "statsRequestsToday": cache.get("statsCalls"),
+    "liveDailyCap": LIVE_DAILY_LIMIT, "statsDailyCap": STATS_DAILY_LIMIT,
+    "combinedApiSportsDailyBudget": "max 95 including external enrichment job"
+}, ensure_ascii=False))

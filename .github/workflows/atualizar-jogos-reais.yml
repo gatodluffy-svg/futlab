@@ -132,7 +132,6 @@ jobs:
       - name: Enriquecer com lesões, odds, previsões externas e meteorologia
         env:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
-          APIFOOTBALL_PROXY: ${{ secrets.APIFOOTBALL_PROXY }}
         run: python3 scripts/sync_external_apis.py
       - name: Avaliar baselines walk-forward (PitchAPI e histórico de resultados)
         run: |
