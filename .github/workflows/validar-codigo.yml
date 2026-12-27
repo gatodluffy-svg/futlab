@@ -8,14 +8,16 @@ on:
       - 'sw.js'
       - 'freshness.js'
       - 'scripts/*.py'
-      - 'tests/*.js'
       - 'data.json'
       - 'pitchapi-data.json'
       - 'lineups.json'
       - 'pitchapi-backtest.json'
+      - 'pitchapi-baseline.json'
       - '.github/workflows/validar-codigo.yml'
   pull_request:
     paths:
+      - 'tests/*.js'
+      - 'pitchapi-baseline.json'
       - 'bets.js'
       - 'pitchapi.js'
       - 'index.html'
