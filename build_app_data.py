@@ -40,7 +40,7 @@ def build_app_data(data, lineups_data=None):
         }
         matches[key] = slim
 
-    app = {key: data.get(key) for key in ("source", "updatedAt", "teams", "playerProfiles")}
+    app = {key: data.get(key) for key in ("source", "updatedAt", "teams")}
     # Expose provider quota pauses so the frontend never presents cached data as live.
     app["quotaPauseUntil"] = data.get("quotaPauseUntil")
     app["matches"] = matches
