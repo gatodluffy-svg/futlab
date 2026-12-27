@@ -1,12 +1,90 @@
-(function(g){function top3(match,p){
-if(!match||!p||!Array.isArray(p.probs)||p.probs.length!==3)return [];
-const probs=p.probs.map(Number);if(probs.some(v=>!Number.isFinite(v)))return [];
-const candidates=[],add=(market,label,prob,reason)=>{if(Number.isFinite(prob))candidates.push({market,label,prob:Math.max(0,Math.min(100,prob)),reason});};
-const home=match.home,away=match.away,pick=probs.indexOf(Math.max(...probs));
-add("Resultado",pick===0?"Vitória de "+home:pick===2?"Vitória de "+away:"Empate",probs[pick],"O modelo atribui "+probs[pick].toFixed(1)+"% a este resultado. Golos esperados: "+Number(p.lh||0).toFixed(2)+" para "+home+" e "+Number(p.la||0).toFixed(2)+" para "+away+".");
-const doubles=[{label:home+" ou empate",prob:probs[0]+probs[1],reason:"Abrange a vitória de "+home+" ou o empate; soma as duas probabilidades estimadas."},{label:"Empate ou "+away,prob:probs[1]+probs[2],reason:"Abrange o empate ou a vitória de "+away+"; soma as duas probabilidades estimadas."},{label:home+" ou "+away,prob:probs[0]+probs[2],reason:"Abrange qualquer vencedor e exclui apenas o empate."}].sort((a,b)=>b.prob-a.prob);
-add("Dupla hipótese",doubles[0].label,doubles[0].prob,doubles[0].reason);
-if(Number.isFinite(Number(p.over25))){const over=Number(p.over25)*100,total=Number(p.lh||0)+Number(p.la||0);add("Golos",over>=50?"Mais de 2,5 golos":"Menos de 2,5 golos",Math.max(over,100-over),"O modelo projeta "+total.toFixed(2)+" golos no total; esta linha recebe a maior probabilidade estimada.");}
-if(Number.isFinite(Number(p.btts))){const yes=Number(p.btts)*100;add("Ambas marcam",yes>=50?"Ambas marcam":"Não marcam ambas",Math.max(yes,100-yes),"Golos esperados: "+Number(p.lh||0).toFixed(2)+" para "+home+" e "+Number(p.la||0).toFixed(2)+" para "+away+"; a probabilidade vem do modelo.");}
-const seen=new Set();return candidates.sort((a,b)=>b.prob-a.prob).filter(x=>{if(seen.has(x.market))return false;seen.add(x.market);return true;}).slice(0,3).map((x,i)=>({...x,rank:i+1,prob:Math.round(x.prob*10)/10}));
-}g.FutLabTop3=top3;})(window);
+(function(g){
+"use strict";
+const norm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()
+ .replace(/\b(football club|soccer club|fc|afc|cf|sc|club)\b/g," ")
+ .replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
+const finite=v=>typeof v==="number"&&Number.isFinite(v);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function poisson(lambda){
+ const out=[Math.exp(-lambda)];
+ for(let i=1;i<=9;i++)out[i]=out[i-1]*lambda/i;
+ const sum=out.reduce((a,b)=>a+b,0);
+ return out.map(v=>v/sum);
+}
+function getTeam(name){
+ const all=g.FutLabTeamStats||{};
+ return all[norm(name)]||Object.values(all).find(t=>norm(t.name)===norm(name))||null;
+}
+function statsModel(match,p){
+ const h=getTeam(match.home),a=getTeam(match.away);
+ if(!h||!a||!finite(h.xgFor)||!finite(a.xgFor))return null;
+ const hVenue=h.home&&h.home.matches>=2?h.home:null;
+ const aVenue=a.away&&a.away.matches>=2?a.away:null;
+ const hAttack=hVenue&&finite(hVenue.xgFor)?hVenue.xgFor:h.xgFor;
+ const aDef=aVenue&&finite(aVenue.xgAgainst)?aVenue.xgAgainst:a.xgAgainst;
+ const aAttack=aVenue&&finite(aVenue.xgFor)?aVenue.xgFor:a.xgFor;
+ const hDef=hVenue&&finite(hVenue.xgAgainst)?hVenue.xgAgainst:h.xgAgainst;
+ if(!finite(hAttack)||!finite(aAttack)||!finite(aDef)||!finite(hDef))return null;
+ const rawH=clamp((hAttack+aDef)/2,.15,4.2);
+ const rawA=clamp((aAttack+hDef)/2,.15,4.2);
+ const sample=Math.min(h.matches||0,a.matches||0);
+ const venueFactor=(hVenue&&aVenue)?1:.78;
+ const weight=clamp(.28*Math.min(sample/8,1)*venueFactor,.08,.28);
+ const lh=clamp(Number(p.lh||rawH)*(1-weight)+rawH*weight,.15,4.2);
+ const la=clamp(Number(p.la||rawA)*(1-weight)+rawA*weight,.15,4.2);
+ const ph=poisson(lh),pa=poisson(la);
+ let outcomes=[0,0,0],over=0,btts=0;
+ for(let i=0;i<ph.length;i++)for(let j=0;j<pa.length;j++){
+  const q=ph[i]*pa[j]; outcomes[i>j?0:i===j?1:2]+=q;
+  if(i+j>2)over+=q;if(i>0&&j>0)btts+=q;
+ }
+ const base=p.probs.map(Number),sum=base.reduce((x,y)=>x+y,0)||100;
+ const probs=base.map((v,i)=>clamp((v/sum*100)*(1-weight)+outcomes[i]*100*weight,0,100));
+ const total=probs.reduce((x,y)=>x+y,0)||100;
+ return {h,a,lh,la,weight,probs:probs.map(v=>v/total*100),
+  over:Number.isFinite(Number(p.over25))?((1-weight)*Number(p.over25)+weight*over):over,
+  btts:Number.isFinite(Number(p.btts))?((1-weight)*Number(p.btts)+weight*btts):btts};
+}
+function evidence(t){
+ if(!t)return "sem amostra avançada";
+ const f=(t.form||"").split("").join("·")||"forma indisponível";
+ const bits=[f,(t.matches||0)+" jogos"];
+ if(finite(t.xgFor)&&finite(t.xgAgainst))bits.push("xG "+t.xgFor.toFixed(2)+" / xGA "+t.xgAgainst.toFixed(2));
+ if(finite(t.goalsFor)&&finite(t.goalsAgainst))bits.push(t.goalsFor.toFixed(1)+" golos marcados e "+t.goalsAgainst.toFixed(1)+" sofridos/jogo");
+ return bits.join(", ");
+}
+function top3(match,p){
+ if(!match||!p||!Array.isArray(p.probs)||p.probs.length!==3)return [];
+ const base=p.probs.map(Number);if(base.some(v=>!Number.isFinite(v)))return [];
+ const model=statsModel(match,p),probs=model?model.probs:base;
+ const lh=model?model.lh:Number(p.lh||0),la=model?model.la:Number(p.la||0);
+ const home=match.home,away=match.away,h=model?.h||getTeam(home),a=model?.a||getTeam(away);
+ const context=model?"PitchAPI foi incorporada com ponderação limitada ("+Math.round(model.weight*100)+"%); ":"";
+ const formContext="Forma recente — "+home+": "+evidence(h)+"; "+away+": "+evidence(a)+".";
+ const candidates=[],add=(market,label,prob,reason)=>{if(Number.isFinite(prob))candidates.push({market,label,prob:clamp(prob,0,100),reason});};
+ const pick=probs.indexOf(Math.max(...probs));
+ add("Resultado",pick===0?"Vitória de "+home:pick===2?"Vitória de "+away:"Empate",probs[pick],
+  context+"Resultado mais provável no modelo. Golos esperados: "+lh.toFixed(2)+" para "+home+" e "+la.toFixed(2)+" para "+away+". "+formContext);
+ const doubles=[
+  {label:home+" ou empate",prob:probs[0]+probs[1],reason:"Abrange a vitória de "+home+" ou o empate. "+formContext},
+  {label:"Empate ou "+away,prob:probs[1]+probs[2],reason:"Abrange o empate ou a vitória de "+away+". "+formContext},
+  {label:home+" ou "+away,prob:probs[0]+probs[2],reason:"Abrange qualquer vencedor e exclui apenas o empate."}
+ ].sort((x,y)=>y.prob-x.prob);
+ add("Dupla hipótese",doubles[0].label,doubles[0].prob,doubles[0].reason);
+ const over=model?model.over:(Number(p.over25)||0),yes=model?model.btts:(Number(p.btts)||0);
+ if(Number.isFinite(over)){
+  const pct=over*100,total=lh+la;
+  add("Golos",pct>=50?"Mais de 2,5 golos":"Menos de 2,5 golos",Math.max(pct,100-pct),
+   "Projeção de "+total.toFixed(2)+" golos no total; estimativa combinada com xG recente quando disponível. "+(model?formContext:"Sem amostra xG suficiente para ajustar este mercado."));
+ }
+ if(Number.isFinite(yes)){
+  const pct=yes*100;
+  add("Ambas marcam",pct>=50?"Ambas marcam":"Não marcam ambas",Math.max(pct,100-pct),
+   "Estimativa de ambas marcarem: "+(yes*100).toFixed(1)+"%. "+(model?formContext:"Sem amostra xG suficiente para ajustar este mercado."));
+ }
+ const seen=new Set();
+ return candidates.sort((x,y)=>y.prob-x.prob).filter(x=>{if(seen.has(x.market))return false;seen.add(x.market);return true;})
+  .slice(0,3).map((x,i)=>({...x,rank:i+1,prob:Math.round(x.prob*10)/10}));
+}
+g.FutLabTop3=top3;
+})(window);
