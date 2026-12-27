@@ -384,9 +384,11 @@ for rec in records.values():
         return None
     all_stats = {
         home["id"]: {"xg":metric("All","expected_goals","home"),
+                     "npxg":metric("All","expected_goals_non_penalty","home"),
                      "xgot":metric("All","expected_goals_on_target","home"),
                      "shots":metric("All","total_shots","home")},
         away["id"]: {"xg":metric("All","expected_goals","away"),
+                     "npxg":metric("All","expected_goals_non_penalty","away"),
                      "xgot":metric("All","expected_goals_on_target","away"),
                      "shots":metric("All","total_shots","away")}
     }
@@ -446,8 +448,8 @@ for rec in records.values():
             "date":stamp, "home":is_home, "goalsFor":gf, "goalsAgainst":ga,
             "xgFor":v["xg"] if v["xg_n"] else all_stats[team["id"]]["xg"],
             "xgAgainst":o["xg"] if o["xg_n"] else all_stats[opp["id"]]["xg"],
-            "npxgFor":all_stats[team["id"]]["npxg"],
-            "npxgAgainst":all_stats[opp["id"]]["npxg"],
+            "npxgFor":all_stats[team["id"]].get("npxg"),
+            "npxgAgainst":all_stats[opp["id"]].get("npxg"),
             "shotsFor":v["shots"] if has_shot_feed else all_stats[team["id"]]["shots"],
             "shotsAgainst":o["shots"] if has_shot_feed else all_stats[opp["id"]]["shots"],
             "xgotFor":v["xgot"] if v["xgot_n"] else all_stats[team["id"]]["xgot"],
