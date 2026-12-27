@@ -65,7 +65,7 @@ const norm=s=>{
           const territory=document.createElement("small");
           territory.textContent="Posse "+fmt(t.possession)+"% · controlo do último terço "+fmt(t.fieldTilt)+"% · entradas no último terço "+fmt(t.finalThirdEntries)+"/jogo · entradas na área "+fmt(t.boxEntries)+"/jogo";
           const passing=document.createElement("small");
-          passing.textContent="Precisão de passe "+fmt(t.passAccuracy)+"% · passes para a área "+fmt(t.passesIntoBox)+"/jogo · PPDA "+fmt(t.ppda);
+          passing.textContent="Precisão de passe "+fmt(t.passAccuracy)+"% · passes no meio-campo adversário "+fmt(t.passesInOppHalf)+"/jogo · passes progressivos "+fmt(t.progressivePasses)+"/jogo · passes-chave "+fmt(t.keyPasses)+"/jogo · passes para a área "+fmt(t.passesIntoBox)+"/jogo · PPDA "+fmt(t.ppda);
           const efficiency=document.createElement("small");
           efficiency.textContent="Conversão de remates "+fmt(t.conversionRate)+"% · defesas do guarda-redes "+fmt(t.savePct)+"% · cantos "+fmt(t.corners)+"/jogo";
           const setplay=document.createElement("small");
