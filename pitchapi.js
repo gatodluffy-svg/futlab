@@ -29,7 +29,7 @@ const norm=s=>{
     }).slice(0,3);
     const impact=ranked.length?ranked.map(x=>{
       const pr=x.profile;
-      return (x.player.name||pr.name)+" ("+pr.matches+" jogos, "+fmt(pr.averageMinutes)+" min/jogo, xG chain/90 "+fmt(pr.per90?.xgChain)+", xAG/90 "+fmt(pr.per90?.xag)+")";
+      return (x.player.name||pr.name)+" ("+pr.matches+" jogos, "+fmt(pr.averageMinutes)+" min/jogo, xG chain/90 "+fmt(pr.per90?.xgChain)+", xAG/90 "+fmt(pr.per90?.xag)+", 2.ª parte: "+fmt(pr.halvesPerMatch?.secondHalfGoals)+" golos e "+fmt(pr.halvesPerMatch?.secondHalfXg)+" xG/jogo)";
     }).join("; "):"sem amostra individual suficiente";
     return starters.length+" titulares, "+withData.length+" com dados individuais recentes; suplentes com histórico "+benchWithData+"/"+subs.length+". Principais contribuintes: "+impact+".";
   };
