@@ -910,14 +910,14 @@ for rec in records.values():
         key = str(half_id)+":"+str(half_team or "")
         half_bucket = half_by_id.setdefault(key,{})
         for period in half_row.get("periods",[]) or []:
-            label = str(period.get("period") or "").lower()
+            label = str(period.get("period") or "").lower().replace("_","").replace(" ","")
             stats = period.get("stats") or []
-            if label in ("firsthalf","first_half"):
+            if label == "firsthalf":
                 half_bucket["firstHalfMinutes"] = numeric_stat(stats,{"minutes","minutesplayed"})
                 half_bucket["firstHalfGoals"] = numeric_stat(stats,{"goals"})
                 half_bucket["firstHalfAssists"] = numeric_stat(stats,{"assists"})
                 half_bucket["firstHalfXg"] = numeric_stat(stats,{"expectedgoals","xg"})
-            elif label in ("secondhalf","second_half"):
+            elif label == "secondhalf":
                 half_bucket["secondHalfMinutes"] = numeric_stat(stats,{"minutes","minutesplayed"})
                 half_bucket["secondHalfGoals"] = numeric_stat(stats,{"goals"})
                 half_bucket["secondHalfAssists"] = numeric_stat(stats,{"assists"})
