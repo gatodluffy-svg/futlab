@@ -44,7 +44,6 @@
     ).length;
 
     const lineupMatches = lineups?.matches && typeof lineups.matches === "object" ? lineups.matches : {};
-    const history = lineups?.history && typeof lineups.history === "object" ? lineups.history : {};
     const checkedAt = lineups?.lastCheckedAt || lineups?.updatedAt || null;
     const confirmedLineups = Object.values(lineupMatches).filter(entry =>
       entry?.home?.confirmed && entry?.away?.confirmed
@@ -90,8 +89,7 @@
       (staleLive ? " · desatualizado" : "") +
       (activeLive.length ? " · estatísticas recentes " + freshStats + "/" + activeLive.length : "");
     const lineupLabel = "Onzes: " + Object.keys(lineupMatches).length +
-      " jogos na janela · " + confirmedLineups + " confirmados · histórico de " +
-      Object.keys(history).length + " equipas · última verificação " + fmt(checkedAt) +
+      " jogos na janela · " + confirmedLineups + " confirmados · última verificação " + fmt(checkedAt) +
       (staleLineupEntries ? " · " + staleLineupEntries + " previsões antigas" : "");
     const pitchLabel = "PitchAPI: " + teamCount + " equipas · " + pitchMatches +
       " jogos futuros · snapshot " + fmt(pitchData?.updatedAt) +
@@ -125,7 +123,6 @@
         lineups: Object.keys(lineupMatches).length,
         confirmedLineups,
         staleLineupEntries,
-        historyTeams: Object.keys(history).length,
         teams: teamCount,
         pitchMatches,
         pitchQuotaPaused
