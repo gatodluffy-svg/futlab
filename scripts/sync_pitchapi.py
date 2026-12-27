@@ -257,7 +257,8 @@ for dt, m in finished:
     if fetched:
         try:
             age = (TODAY - datetime.datetime.fromisoformat(fetched.replace("Z","+00:00"))).total_seconds()
-            if age < 30 * 86400:
+            retry_window = 6 * 3600 if old.get("playerDetailsRetry") else 30 * 86400
+            if age < retry_window:
                 continue
         except Exception:
             pass
@@ -269,6 +270,7 @@ for dt, m in finished:
         ("heatmaps", "heatmaps"),
         ("passNetwork", "advanced/network"),
     ]
+    player_details_failed = False
     for key, suffix in endpoints:
         if details.get(key) is not None:
             continue
@@ -276,6 +278,7 @@ for dt, m in finished:
             details[key] = api(f"/matches/{mid}/{suffix}", optional=True)
         except Exception as exc:
             errors += 1
+            player_details_failed = True
             print(f"Falha opcional {mid}/{suffix}: {exc}")
             details[key] = None
     records[mid] = {
@@ -283,6 +286,7 @@ for dt, m in finished:
         "details": details,
         "playerDetailsFetchedAt": TODAY.isoformat(),
         "playerDetailsVersion": 1,
+        "playerDetailsRetry": player_details_failed,
     }
     player_updates += 1
 
