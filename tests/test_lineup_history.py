@@ -1,6 +1,8 @@
 import unittest
 
-from scripts.sync_lineups import (\n    publication_due, retain_history_for_window, signature, validate_pitchapi_cache,\n)
+from scripts.sync_lineups import (
+    publication_due, retain_history_for_window, signature, validate_pitchapi_cache,
+)
 
 
 class LineupHistoryRetentionTests(unittest.TestCase):
