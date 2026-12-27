@@ -8,6 +8,9 @@ on:
     - cron: "0 */6 * * *"
 permissions:
   contents: write
+concurrency:
+  group: futlab-data-sync
+  cancel-in-progress: false
 jobs:
   atualizar:
     runs-on: ubuntu-latest
@@ -38,13 +41,28 @@ jobs:
                   url = f"https://api.football-data.org/v4/competitions/{code}/matches?season={target_season}"
                   req = urllib.request.Request(url, headers={"X-Auth-Token": token})
                   request_count += 1
-                  try:
-                      with urllib.request.urlopen(req, timeout=45) as response:
-                          data = json.loads(response.read())
-                  except urllib.error.HTTPError as exc:
-                      if target_season == season:
-                          raise SystemExit(f"Falha ao obter época atual {target_season}, liga {code}: HTTP {exc.code}")
-                      print(f"Histórico {target_season}/{code} indisponível (HTTP {exc.code}); continuo com os dados acessíveis.")
+                  data = None
+                  for attempt in range(4):
+                      try:
+                          with urllib.request.urlopen(req, timeout=45) as response:
+                              data = json.loads(response.read())
+                          break
+                      except urllib.error.HTTPError as exc:
+                          retryable = exc.code == 429 or 500 <= exc.code < 600
+                          if retryable and attempt < 3:
+                              try:
+                                  wait = int(exc.headers.get("Retry-After", "65"))
+                              except (TypeError, ValueError):
+                                  wait = 65
+                              wait = max(wait, 65 if exc.code == 429 else 15)
+                              print(f"API limitou {code} (HTTP {exc.code}); nova tentativa em {wait}s.")
+                              time.sleep(wait)
+                              continue
+                          if target_season == season:
+                              raise SystemExit(f"Falha ao obter época atual {target_season}, liga {code}: HTTP {exc.code}")
+                          print(f"Histórico {target_season}/{code} indisponível (HTTP {exc.code}); continuo com os dados acessíveis.")
+                          break
+                  if data is None:
                       continue
                   league_matches = data.get("matches") or []
                   if target_season == season and not league_matches:
