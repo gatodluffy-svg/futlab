@@ -2,7 +2,7 @@ name: Onzes iniciais
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 */3 * * *"
+    - cron: "15 */3 * * *"
 permissions:
   contents: write
 concurrency:
@@ -48,7 +48,7 @@ jobs:
               raise SystemExit(f"Cache PitchAPI incompleta: {counts}")
           print(f"Cache PitchAPI pronta para os onzes: {counts[0]} jogos, {counts[1]} equipas, {counts[2]} perfis.")
           PY
-      - name: Sincronizar onzes (de 2 em 2 minutos perto dos jogos)
+      - name: Sincronizar onzes com intervalos ajustados à hora do jogo
         env:
           PITCHAPI: ${{ secrets.PITCHAPI }}
         run: |
