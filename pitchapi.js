@@ -75,9 +75,15 @@ const norm=s=>{
           style.textContent="Indicadores táticos: "+styleName+" · passes por sequência "+fmt(t.passesPerSequence)+" · velocidade direta "+fmt(t.directSpeed)+" · duração das sequências "+fmt(t.sequenceTime)+" s · posição média das ações "+fmt(t.avgActionX)+" m";
           const impact=document.createElement("small");
           impact.textContent="Criação e pressão: xT "+fmt(t.xtTotal)+" · VAEP "+fmt(t.vaepTotal)+" · xAG "+fmt(t.xag)+" · ações que criam remates "+fmt(t.sca)+"/jogo · conduções progressivas "+fmt(t.progressiveCarries)+"/jogo · perdas recuperadas alto no campo "+fmt(t.highTurnovers)+"/jogo · recuperações em 5 s "+fmt(t.counterpressRegains5s)+"/jogo · tempo médio de recuperação "+fmt(t.ballRecoveryTime)+" s.";
+          const physical=document.createElement("small");
+          physical.textContent="Carga física média por jogo: "+fmt(t.distanceCoveredKm)+" km percorridos · "+fmt(t.runningDistanceKm)+" km a correr · "+fmt(t.sprintingDistanceKm)+" km em sprint · "+fmt(t.sprints)+" sprints. Dados coletivos, não minutos individuais.";
+          const chance=document.createElement("small");
+          chance.textContent="Qualidade e volume ofensivo: "+fmt(t.bigChances)+" grandes oportunidades/jogo · "+fmt(t.bigChancesMissed)+" falhadas · "+fmt(t.touchesOppBox)+" toques na área/jogo · "+fmt(t.shotsOnTarget)+" remates enquadrados · "+fmt(t.shotsOffTarget)+" fora · "+fmt(t.longBallsAccuracy)+"% de bolas longas certas · "+fmt(t.successfulDribbles)+" dribles bem-sucedidos.";
+          const defensive=document.createElement("small");
+          defensive.textContent="Duelos e defesa: "+fmt(t.duelsWon)+" duelos ganhos/jogo · "+fmt(t.groundDuelsWon)+" duelos no solo · "+fmt(t.aerialsWon)+" aéreos ganhos · "+fmt(t.tackles)+" desarmes · "+fmt(t.interceptions)+" interceções · "+fmt(t.clearances)+" alívios · "+fmt(t.blocks)+" bloqueios · "+fmt(t.fouls)+" faltas · "+fmt(t.yellowCards)+" amarelos.";
           const shotRow=document.createElement("small");
           shotRow.textContent="Perfil de remate (amostra de "+(t.shotProfileMatches||0)+" jogos): "+fmt(t.shotsInsideBoxPct)+"% dos remates dentro da área · "+fmt(t.setPieceShotPct)+"% de bola parada · "+fmt(t.fastBreakShotPct)+"% em transição rápida · "+fmt(t.headerShotPct)+"% de cabeça.";
-          item.append(p,q,r,venue,strength,first,rest,territory,passing,efficiency,setplay,style,impact,shotRow);
+          item.append(p,q,r,venue,strength,first,rest,territory,passing,efficiency,setplay,style,impact,physical,chance,defensive,shotRow);
         } else {
           const p=document.createElement("small"); p.textContent="Sem amostra avançada disponível";
           item.appendChild(p);
@@ -117,7 +123,7 @@ const norm=s=>{
         };
         const has=(v)=>v!==null&&v!==undefined&&Number.isFinite(Number(v));
         const teamCoverage=t=>{
-          if(!t)return {coverage:0,robustness:0,available:0,total:20,xg:0};
+          if(!t)return {coverage:0,robustness:0,available:0,total:22,xg:0};
           const checks=[
             (t.matches||0)>=3,
             has(t.goalsFor)&&has(t.goalsAgainst),
@@ -138,7 +144,9 @@ const norm=s=>{
             has(t.progressiveCarries)&&has(t.highTurnovers),
             has(t.counterpressRegains5s)||has(t.ballRecoveryTime),
             has(t.sequenceTime)&&has(t.directAttacks),
-            (t.shotProfileMatches||0)>=3&&has(t.shotsInsideBoxPct)
+            (t.shotProfileMatches||0)>=3&&has(t.shotsInsideBoxPct),
+            has(t.distanceCoveredKm)&&has(t.sprints),
+            has(t.bigChances)&&has(t.touchesOppBox)
           ];
           const available=checks.filter(Boolean).length;
           const coverage=available/checks.length*100;
@@ -161,8 +169,10 @@ const norm=s=>{
             5*(has(t.progressiveCarries)&&has(t.highTurnovers)?1:0)+
             5*(has(t.counterpressRegains5s)||has(t.ballRecoveryTime)?1:0)+
             5*(has(t.sequenceTime)&&has(t.directAttacks)?1:0)+
-            5*((t.shotProfileMatches||0)>=3&&has(t.shotsInsideBoxPct)?1:0);
-          const robustness=robustnessRaw/155*100;
+            5*((t.shotProfileMatches||0)>=3&&has(t.shotsInsideBoxPct)?1:0)+
+            5*(has(t.distanceCoveredKm)&&has(t.sprints)?1:0)+
+            5*(has(t.bigChances)&&has(t.touchesOppBox)?1:0);
+          const robustness=robustnessRaw/165*100;
           return {coverage,robustness,available,total:checks.length,xg:t.xgMatches||0};
         };
         const hc=teamCoverage(a),ac=teamCoverage(b);
