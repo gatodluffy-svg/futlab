@@ -14,6 +14,8 @@ class PitchApiMetricParsingTests(unittest.TestCase):
             ({"home": "   "}, "home"),
             ({"home": None}, "home"),
             ({"home": "not available"}, "home"),
+            ({"home": "NaN"}, "home"),
+            ({"home": "inf"}, "home"),
             ({}, "home"),
             (None, "home"),
         ]:
