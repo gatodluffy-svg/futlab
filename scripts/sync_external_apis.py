@@ -364,37 +364,37 @@ for dt, mid, match in upcoming:
     place = geocode_city(city,country_code,weather_cache) if city and country_code else None
     if place and isinstance(place.get("latitude"),(int,float)) and isinstance(place.get("longitude"),(int,float)):
         place_key = norm_name(city) + "|" + country_code
-            forecasts = weather_cache.setdefault("forecasts", {})
-            forecast = forecasts.get(place_key)
-            last_forecast = parse_dt((forecast or {}).get("fetchedAt"))
-            if not last_forecast or (NOW-last_forecast).total_seconds() >= 6*3600:
-                payload = open_meteo(OPEN_METEO_FORECAST, {
-                    "latitude":place["latitude"],"longitude":place["longitude"],
-                    "hourly":"temperature_2m,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,weather_code",
-                    "forecast_days":7,"timezone":"UTC"
-                })
-                if payload and payload.get("hourly"):
-                    forecasts[place_key] = {"fetchedAt":NOW.isoformat(),"hourly":payload["hourly"],"timezone":payload.get("timezone")}
-                    forecast = forecasts[place_key]
-            if forecast and forecast.get("hourly"):
-                hourly = forecast["hourly"]
-                times = hourly.get("time") or []
-                if times:
-                    nearest = min(range(len(times)), key=lambda i:abs(((parse_dt(times[i]) or dt)-dt).total_seconds()))
-                    delta = abs(((parse_dt(times[nearest]) or dt)-dt).total_seconds())
-                    if delta <= 90*60:
-                        def at(key):
-                            values = hourly.get(key) or []
-                            return values[nearest] if nearest < len(values) else None
-                        code = at("weather_code")
-                        context["weather"] = {
-                            "source":"Open-Meteo","city":place.get("name"),"country":place.get("country"),
-                            "forecastTime":times[nearest],"temperatureC":at("temperature_2m"),
-                            "precipitationProbability":at("precipitation_probability"),
-                            "precipitationMm":at("precipitation"),"windKmh":at("wind_speed_10m"),
-                            "windGustKmh":at("wind_gusts_10m"),"weatherCode":code,
-                            "description":weather_label(code),"fetchedAt":NOW.isoformat()
-                        }
+        forecasts = weather_cache.setdefault("forecasts", {})
+        forecast = forecasts.get(place_key)
+        last_forecast = parse_dt((forecast or {}).get("fetchedAt"))
+        if not last_forecast or (NOW-last_forecast).total_seconds() >= 6*3600:
+            payload = open_meteo(OPEN_METEO_FORECAST, {
+                "latitude":place["latitude"],"longitude":place["longitude"],
+                "hourly":"temperature_2m,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,weather_code",
+                "forecast_days":7,"timezone":"UTC"
+            })
+            if payload and payload.get("hourly"):
+                forecasts[place_key] = {"fetchedAt":NOW.isoformat(),"hourly":payload["hourly"],"timezone":payload.get("timezone")}
+                forecast = forecasts[place_key]
+        if forecast and forecast.get("hourly"):
+            hourly = forecast["hourly"]
+            times = hourly.get("time") or []
+            if times:
+                nearest = min(range(len(times)), key=lambda i:abs(((parse_dt(times[i]) or dt)-dt).total_seconds()))
+                delta = abs(((parse_dt(times[nearest]) or dt)-dt).total_seconds())
+                if delta <= 90*60:
+                    def at(key):
+                        values = hourly.get(key) or []
+                        return values[nearest] if nearest < len(values) else None
+                    code = at("weather_code")
+                    context["weather"] = {
+                        "source":"Open-Meteo","city":place.get("name"),"country":place.get("country"),
+                        "forecastTime":times[nearest],"temperatureC":at("temperature_2m"),
+                        "precipitationProbability":at("precipitation_probability"),
+                        "precipitationMm":at("precipitation"),"windKmh":at("wind_speed_10m"),
+                        "windGustKmh":at("wind_gusts_10m"),"weatherCode":code,
+                        "description":weather_label(code),"fetchedAt":NOW.isoformat()
+                    }
     context["apiFootball"]["lastUpdated"] = NOW.isoformat()
 
 data["providers"] = providers
