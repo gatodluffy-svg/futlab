@@ -154,8 +154,10 @@ const norm=s=>{
           return {label:"Muito boa",color:"#247747"};
         };
         const has=(v)=>v!==null&&v!==undefined&&Number.isFinite(Number(v));
-        const teamCoverage=t=>{
-          if(!t)return {coverage:0,robustness:0,available:0,total:28,xg:0};
+        const teamCoverage=(t,lineup,teamId)=>{
+          if(!t)return {coverage:0,robustness:0,available:0,total:29,xg:0};
+          const starters=Array.isArray(lineup?.starters)?lineup.starters:[];
+          const playerSamples=starters.filter(p=>playerProfile(p,teamId)).length;
           const checks=[
             (t.matches||0)>=3,
             has(t.goalsFor)&&has(t.goalsAgainst),
@@ -184,7 +186,8 @@ const norm=s=>{
             (t.passNetworkMatches||0)>=2&&has(t.passNetworkCentralization),
             (t.heatmapMatches||0)>=2&&has(t.heatmapAttackingThirdPct),
             (t.secondHalfMatches||0)>=3&&has(t.xgSecondHalfFor)&&has(t.xgSecondHalfAgainst),
-            (t.momentumMatches||0)>=2&&has(t.momentumControlPct)
+            (t.momentumMatches||0)>=2&&has(t.momentumControlPct),
+            starters.length>=7&&playerSamples>=5
           ];
           const available=checks.filter(Boolean).length;
           const coverage=available/checks.length*100;
@@ -206,7 +209,7 @@ const norm=s=>{
           const robustness=robustnessRaw/130*100;
           return {coverage,robustness,available,total:checks.length,xg:t.xgMatches||0};
         };
-        const hc=teamCoverage(a),ac=teamCoverage(b);
+        const hc=teamCoverage(a,lineups?.home,fixture?.home_team?.id),ac=teamCoverage(b,lineups?.away,fixture?.away_team?.id);
         const coverage=(hc.coverage+ac.coverage)/2;
         const robustness=(hc.robustness+ac.robustness)/2;
         const covLevel=level(coverage),robLevel=level(robustness);
