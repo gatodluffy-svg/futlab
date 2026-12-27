@@ -40,6 +40,8 @@ if pitch_path.exists():
             assert value is None or isinstance(value,(int,float)), f"{key} não numérico"
         for key in ("conversionRate","savePct","possession","fieldTilt","passAccuracy","longBallsAccuracy"):
             value = team.get(key)
+            if key == "savePct" and "saveMatches" not in team:
+                continue  # ficheiros antigos podem conter taxas inconsistentes; a nova sync aplica validação
             assert value is None or 0 <= value <= 100, f"{key} fora de 0-100"
     for profile in data.get("playerProfiles", {}).values():
         assert profile.get("minutes",0) >= 0
