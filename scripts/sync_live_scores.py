@@ -1,229 +1,498 @@
 #!/usr/bin/env python3
-"""Sync live scores from API-Sports with a persistent daily cache and quota cap."""
-import datetime, json, os, tempfile, urllib.request
+"""Quota-safe API-Football sync for pre-match lineups and live match centres.
+
+GitHub Actions runs every five minutes (its minimum supported schedule interval).
+The script makes no API calls outside match/lineup windows and keeps a daily budget.
+"""
+import datetime
+import json
+import os
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
-from live_utils import LEAGUE_IDS, in_match_window, mark_missing_live_matches, normalize_fixture_details, same_team, with_calendar_names
-from api_quota import LIVE_FIXTURE_REQUESTS, LIVE_STATS_REQUESTS, MAX_DAILY_REQUESTS, REQUESTS_HEADROOM
-from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
+
+from live_utils import (
+    LEAGUE_IDS,
+    find_calendar_fixture,
+    lineup_checkpoint,
+    normalize_fixture_details,
+    same_team,
+)
+from api_quota import (
+    AUTOMATION_DAILY_LIMIT,
+    CATEGORY_LIMITS,
+    LIVE_INTERVAL_SECONDS,
+    SLOW_LIVE_AFTER_CALLS,
+    SLOW_LIVE_INTERVAL_SECONDS,
+)
 
 KEY = os.environ.get("APIFOOTBALL_KEY", "").strip()
 BASE = "https://v3.football.api-sports.io"
 DATA_PATH = Path("data.json")
 CACHE_PATH = Path("api-sports-live-cache.json")
-LIVE_DAILY_LIMIT = LIVE_FIXTURE_REQUESTS
-STATS_DAILY_LIMIT = LIVE_STATS_REQUESTS
-LIVE_TTL_SECONDS = 12 * 60
-STATS_TTL_SECONDS = 25 * 60
 UTC = datetime.timezone.utc
+LISBON = ZoneInfo("Europe/Lisbon")
 NOW = datetime.datetime.now(UTC)
 TODAY = NOW.date().isoformat()
+LIVE_WINDOW_SECONDS = 3 * 60 * 60
+LINEUP_LOOKAHEAD_SECONDS = 40 * 60
+LIVE_KICKOFF_LEAD_SECONDS = 10 * 60
+MAX_IDS_PER_REQUEST = 20
+MAX_REQUESTS_PER_RUN = 8
+FINISHED_STATUSES = {"FT", "AET", "PEN"}
+ACTIVE_STATUSES = {"1H", "HT", "2H", "ET", "BT", "P", "LIVE", "SUSP", "INT"}
+requests_this_run = 0
+cache = {}
+
+
+class BudgetExhausted(RuntimeError):
+    """Raised before an API request would exceed a safety limit."""
+
 
 def parse_dt(value):
     try:
-        dt = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=UTC)
-        return dt.astimezone(UTC)
+        result = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if result.tzinfo is None:
+            result = result.replace(tzinfo=UTC)
+        return result.astimezone(UTC)
     except (TypeError, ValueError):
         return None
 
+
 def atomic_json(path, value):
-    fd, temp = tempfile.mkstemp(prefix=path.stem + "-", suffix=".json", dir=".")
+    fd, temporary = tempfile.mkstemp(prefix=path.stem + "-", suffix=".json", dir=".")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(value, handle, ensure_ascii=False, separators=(",", ":"))
-        os.replace(temp, path)
+        os.replace(temporary, path)
     finally:
-        if os.path.exists(temp):
-            os.unlink(temp)
+        if os.path.exists(temporary):
+            os.unlink(temporary)
 
-def request_json(endpoint, params=None, timeout=30):
+
+def initialize_cache():
+    global cache
+    if CACHE_PATH.exists():
+        try:
+            cache = json.loads(CACHE_PATH.read_text(encoding="utf-8"))
+            if not isinstance(cache, dict):
+                cache = {}
+        except (OSError, json.JSONDecodeError):
+            cache = {}
+
+    if cache.get("quotaDate") != TODAY:
+        cache["quotaDate"] = TODAY
+        cache["dailyRequests"] = 0
+        cache["requestCounts"] = {}
+        cache["scheduleByDate"] = {}
+        cache["lineupChecks"] = {}
+    else:
+        # Migrate the old counters without resetting requests already spent today.
+        if "dailyRequests" not in cache:
+            old_live = int(cache.get("liveCalls", 0) or 0)
+            old_stats = int(cache.get("statsCalls", 0) or 0)
+            cache["dailyRequests"] = old_live + old_stats
+            cache["requestCounts"] = {
+                "live": old_live,
+                "legacyDetails": old_stats,
+            }
+
+    cache.setdefault("dailyRequests", 0)
+    cache.setdefault("requestCounts", {})
+    cache.setdefault("scheduleByDate", {})
+    cache.setdefault("lineupChecks", {})
+    cache.setdefault("fixtureMap", {})
+    cache.setdefault("fixtureStats", {})
+    cache.setdefault("fixtureDetails", {})
+    cache.setdefault("requestCounts", {})
+
+
+def request_json(endpoint, params=None, bucket="live", timeout=30):
+    """Make one counted API request. Failed HTTP requests still count against quota."""
+    global requests_this_run
+
+    counts = cache.setdefault("requestCounts", {})
+    category_used = int(counts.get(bucket, 0) or 0)
+    category_limit = CATEGORY_LIMITS.get(bucket, 0)
+    total_used = int(cache.get("dailyRequests", 0) or 0)
+
+    if category_used >= category_limit:
+        raise BudgetExhausted(f"Daily {bucket} request allowance reached.")
+    if total_used >= AUTOMATION_DAILY_LIMIT:
+        raise BudgetExhausted("Daily global API-Football safety cap reached.")
+    if requests_this_run >= MAX_REQUESTS_PER_RUN:
+        raise BudgetExhausted("Per-run API request safety cap reached.")
+
+    # Count before sending: timeouts, 429s and provider errors also consume quota.
+    cache["dailyRequests"] = total_used + 1
+    counts[bucket] = category_used + 1
+    requests_this_run += 1
+
     url = BASE + "/" + endpoint.lstrip("/")
     if params:
-        url += "?" + urlencode(params)
-    req = urllib.request.Request(url, headers={
-        "x-apisports-key": KEY, "Accept": "application/json", "User-Agent": "FutLab/1.0"
-    })
-    with urllib.request.urlopen(req, timeout=timeout) as response:
-        payload = json.loads(response.read().decode("utf-8"))
+        url += "?" + urllib.parse.urlencode(params)
+    request = urllib.request.Request(
+        url,
+        headers={
+            "x-apisports-key": KEY,
+            "Accept": "application/json",
+            "User-Agent": "FutLab/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read()
+        if not raw:
+            return []
+        payload = json.loads(raw.decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"API-Football HTTP {error.code} on {endpoint}") from error
     if payload.get("errors"):
-        raise RuntimeError("API-Sports error: " + str(payload["errors"])[:180])
+        raise RuntimeError("API-Football error: " + str(payload["errors"])[:180])
     return payload.get("response") or []
 
-def fixture_stats(fixture_id):
-    rows = []
-    for team_row in request_json("fixtures/statistics", {"fixture": fixture_id}, timeout=20):
-        values = {}
-        for item in team_row.get("statistics") or []:
-            kind, value = str(item.get("type") or "").lower(), item.get("value")
-            if isinstance(value, str) and value.endswith("%"):
-                value = value[:-1]
-            try:
-                value = float(value) if value is not None else None
-            except (TypeError, ValueError):
-                value = None
-            if "corner" in kind: values["corners"] = value
-            elif "total shots" in kind: values["shotsTotal"] = value
-            elif "shots on goal" in kind: values["shotsOnTarget"] = value
-            elif "possession" in kind: values["possession"] = value
-            elif "yellow cards" in kind: values["yellowCards"] = value
-            elif "red cards" in kind: values["redCards"] = value
-        rows.append({"team": (team_row.get("team") or {}).get("name"), **values})
-    return rows
 
-def fixture_details(fixture_id):
-    """One API-Sports fixture request includes events, lineups, team stats and player stats."""
-    rows = request_json("fixtures", {"id": fixture_id}, timeout=30)
-    return rows[0] if rows else {}
+def local_date(value):
+    moment = parse_dt(value)
+    return moment.astimezone(LISBON).date().isoformat() if moment else None
 
 
-if not KEY:
-    print("Live sync skipped: APIFOOTBALL_KEY missing.")
-    raise SystemExit(0)
-if not DATA_PATH.exists():
-    raise SystemExit("data.json em falta; não é possível sincronizar live.")
-
-data = json.loads(DATA_PATH.read_text(encoding="utf-8"))
-if not isinstance(data.get("matches"), list) or not data["matches"]:
-    raise SystemExit("data.json não contém uma lista de jogos válida.")
-cache = {}
-if CACHE_PATH.exists():
-    try:
-        cache = json.loads(CACHE_PATH.read_text(encoding="utf-8"))
-        if not isinstance(cache, dict): cache = {}
-    except (OSError, json.JSONDecodeError):
-        print("Cache live inválida; reconstruída sem apagar data.json.")
-# Public cache must never contain a fingerprint derived from an API secret.
-# Keep the existing live snapshot and quota counters intact when credentials rotate.
-cache.pop("keyHash", None)
-if cache.get("quotaDate") != TODAY:
-    cache.update({"quotaDate": TODAY, "liveCalls": 0, "statsCalls": 0})
-cache.setdefault("fixtureStats", {})
-cache.setdefault("fixtureDetails", {})
-
-last_live_attempt = parse_dt(cache.get("liveAttemptedAt") or cache.get("liveFetchedAt"))
-live_fetched_this_run = False
-if last_live_attempt and (NOW-last_live_attempt).total_seconds() < LIVE_TTL_SECONDS:
-    live_rows = cache.get("liveRows") or []
-    print("Live fixtures: cache válido, sem pedido à API.")
-elif not in_match_window(data["matches"], NOW):
-    live_rows = []
-    print("Sem jogos das 6 ligas nesta hora; nenhum pedido à API.")
-elif int(cache.get("liveCalls", 0)) >= LIVE_DAILY_LIMIT:
-    live_rows = cache.get("liveRows") or []
-    print("Teto diário de fixtures live atingido; reutilizado cache.")
-else:
-    # Count before sending: failed requests also consume provider quota.
-    cache["liveCalls"] = int(cache.get("liveCalls", 0)) + 1
-    cache["liveAttemptedAt"] = NOW.isoformat()
-    try:
-        live_rows = request_json("fixtures", {"live": "all"})
-        cache["liveRows"] = live_rows
-        cache["liveFetchedAt"] = NOW.isoformat()
-        live_fetched_this_run = True
-        print("Live fixtures obtidos diretamente de API-Sports.")
-    except Exception as exc:
-        live_rows = cache.get("liveRows") or []
-        print("Pedido live falhou; cache usado:", str(exc)[:180])
-
-def stats_priority(row):
-    fixture_id = str((row.get("fixture") or {}).get("id") or "")
-    stats_entry = cache["fixtureStats"].get(fixture_id) or {}
-    attempted = parse_dt(stats_entry.get("attemptedAt") or stats_entry.get("fetchedAt"))
-    return attempted or datetime.datetime.min.replace(tzinfo=UTC)
+def match_window(data):
+    """Calendar matches around kickoff or still plausibly in progress."""
+    selected = []
+    for match in data.get("matches") or []:
+        start = parse_dt(match.get("date"))
+        if not start:
+            continue
+        delta = (start - NOW).total_seconds()
+        if not (-LIVE_WINDOW_SECONDS <= delta <= LINEUP_LOOKAHEAD_SECONDS):
+            continue
+        selected.append((match, start, delta))
+    return selected
 
 
-updated = 0
-# Give unqueried fixtures and the oldest stats snapshots priority. This prevents
-# the first fixtures in the provider feed from consuming the daily quota forever.
-for row in sorted(live_rows, key=stats_priority):
-    teams = row.get("teams") or {}
-    home, away = teams.get("home") or {}, teams.get("away") or {}
-    fixture = row.get("fixture") or {}
-    score, status = row.get("goals") or {}, fixture.get("status") or {}
-    kickoff = parse_dt(fixture.get("date"))
-    events = [{
-        "minute": (event.get("time") or {}).get("elapsed"),
-        "extra": (event.get("time") or {}).get("extra"),
-        "team": (event.get("team") or {}).get("name"),
-        "player": (event.get("player") or {}).get("name"),
-        "assist": (event.get("assist") or {}).get("name"),
-        "type": event.get("type"), "detail": event.get("detail")
-    } for event in row.get("events") or []]
-    for match in data["matches"]:
-        league_id = (row.get("league") or {}).get("id")
-        if league_id is not None and league_id not in LEAGUE_IDS:
+def fetch_schedules(window):
+    """Fetch one date-wide API-Football schedule only when a match is near."""
+    dates = sorted({
+        local_date(match.get("date"))
+        for match, _, _ in window
+        if local_date(match.get("date"))
+    })
+    for day in dates:
+        if day in cache["scheduleByDate"]:
+            continue
+        try:
+            rows = request_json(
+                "fixtures",
+                {"date": day, "timezone": "Europe/Lisbon"},
+                bucket="schedule",
+            )
+        except BudgetExhausted as error:
+            print("Calendário API-Football ignorado:", error)
             break
-        if not same_team(match.get("home"), home.get("name")) or not same_team(match.get("away"), away.get("name")):
+        except Exception as error:
+            print("Falha ao obter calendário API-Football:", str(error)[:180])
             continue
-        match_dt = parse_dt(match.get("date"))
-        if not kickoff or not match_dt or abs((kickoff-match_dt).total_seconds()) > 20*60:
-            continue
-        fixture_id = str(fixture.get("id") or "")
-        details_cache = cache["fixtureDetails"].get(fixture_id) or {}
-        details_attempt = parse_dt(details_cache.get("attemptedAt") or details_cache.get("fetchedAt"))
-        normalized = details_cache.get("data") or {}
-        should_refresh = not details_attempt or (NOW-details_attempt).total_seconds() >= STATS_TTL_SECONDS
-        if should_refresh and int(cache.get("statsCalls", 0)) < STATS_DAILY_LIMIT:
-            cache["statsCalls"] = int(cache.get("statsCalls", 0)) + 1
-            details_cache["attemptedAt"] = NOW.isoformat()
-            cache["fixtureDetails"][fixture_id] = details_cache
-            try:
-                detail = fixture_details(fixture_id)
-                normalized = normalize_fixture_details(detail, match, home.get("name"), away.get("name"))
-                details_cache = {
-                    "attemptedAt": NOW.isoformat(),
-                    "fetchedAt": NOW.isoformat(),
-                    "data": normalized,
-                }
-                cache["fixtureDetails"][fixture_id] = details_cache
-            except Exception as exc:
-                print("Detalhes do jogo falharam; cache usado:", str(exc)[:140])
 
-        legacy_stats = (cache["fixtureStats"].get(fixture_id) or {}).get("data") or []
-        stats = normalized.get("stats") or legacy_stats
-        # Nomes das equipas na app devem coincidir exatamente com o calendário.
-        stats = with_calendar_names(stats, match, home.get("name"), away.get("name"))
-        lineups = normalized.get("lineups") or match.get("lineups") or []
-        player_ratings = normalized.get("players") or match.get("playerRatings") or []
-        match_events = with_calendar_names(events, match, home.get("name"), away.get("name"))
-        match["live"] = {
-            "stats": stats,
-            "statsUpdatedAt": details_cache.get("fetchedAt") or (match.get("live") or {}).get("statsUpdatedAt"),
+        compact = []
+        for row in rows:
+            league_id = (row.get("league") or {}).get("id")
+            fixture = row.get("fixture") or {}
+            teams = row.get("teams") or {}
+            home = (teams.get("home") or {}).get("name")
+            away = (teams.get("away") or {}).get("name")
+            if league_id not in LEAGUE_IDS or not fixture.get("id") or not home or not away:
+                continue
+            compact.append({
+                "fixture": {"id": fixture["id"], "date": fixture.get("date")},
+                "league": {"id": league_id},
+                "teams": {"home": {"name": home}, "away": {"name": away}},
+            })
+        cache["scheduleByDate"][day] = compact
+        print(f"Calendário API-Football {day}: {len(compact)} jogos das ligas acompanhadas.")
+
+    # Keep only a small rolling schedule cache.
+    if len(cache["scheduleByDate"]) > 4:
+        keep = sorted(cache["scheduleByDate"])[-4:]
+        cache["scheduleByDate"] = {day: cache["scheduleByDate"][day] for day in keep}
+
+
+def map_fixtures(window):
+    fixture_map = cache["fixtureMap"]
+    maps_added = 0
+    schedules = cache["scheduleByDate"]
+    for match, start, delta in window:
+        key = str(match.get("id"))
+        existing = fixture_map.get(key)
+        if existing and str(existing.get("date") or "")[:10] == str(match.get("date") or "")[:10]:
+            continue
+
+        day = local_date(match.get("date"))
+        rows = schedules.get(day) or []
+        found = find_calendar_fixture(match, rows, LEAGUE_IDS)
+        if not found:
+            continue
+        fixture = found.get("fixture") or {}
+        teams = found.get("teams") or {}
+        league = found.get("league") or {}
+        fixture_map[key] = {
             "fixtureId": fixture.get("id"),
-            "status": status.get("short"), "statusLong": status.get("long"),
-            "elapsed": status.get("elapsed"), "extra": status.get("extra"),
-            "updatedAt": cache.get("liveFetchedAt") or (match.get("live") or {}).get("updatedAt"),
-            "homeScore": score.get("home"), "awayScore": score.get("away"), "events": match_events,
-            "lineups": lineups, "playerRatings": player_ratings
+            "date": fixture.get("date"),
+            "leagueId": league.get("id"),
+            "apiHome": (teams.get("home") or {}).get("name"),
+            "apiAway": (teams.get("away") or {}).get("name"),
         }
-        if lineups:
-            match["lineups"] = lineups
-            match["lineupsUpdatedAt"] = details_cache.get("fetchedAt")
-        if player_ratings:
-            match["playerRatings"] = player_ratings
-        updated += 1
-        break
+        maps_added += 1
+    if maps_added:
+        print(f"Correspondência Football-Data/API-Football: {maps_added} jogos.")
+    return fixture_map
 
-retired = 0
-if live_fetched_this_run:
-    active_fixture_ids = {
-        str((row.get("fixture") or {}).get("id"))
-        for row in live_rows
-        if (row.get("fixture") or {}).get("id") is not None
+
+def merge_lineups(existing, new_rows):
+    """Keep both sides when a provider response temporarily returns only one team."""
+    by_side = {
+        row.get("side"): row
+        for row in (existing or [])
+        if isinstance(row, dict) and row.get("side") in {"home", "away"}
     }
-    retired = mark_missing_live_matches(data, active_fixture_ids, NOW.isoformat())
-    if retired:
-        print(f"{retired} jogos deixaram o feed LIVE; último marcador preservado sem apresentar como LIVE.")
+    for row in new_rows or []:
+        if isinstance(row, dict) and row.get("side") in {"home", "away"}:
+            by_side[row["side"]] = row
+    return [by_side[side] for side in ("home", "away") if side in by_side]
 
-if cache.get("liveFetchedAt"):
-    data["liveUpdatedAt"] = cache["liveFetchedAt"]
-    data["liveSource"] = "API-Sports"
-atomic_json(DATA_PATH, data)
-atomic_json(CACHE_PATH, cache)
-print(json.dumps({
-    "liveFixturesReturned": len(live_rows), "matchesUpdated": updated, "matchesRetired": retired,
-    "liveRequestsToday": cache.get("liveCalls"), "detailRequestsToday": cache.get("statsCalls"),
-    "liveDailyCap": LIVE_DAILY_LIMIT, "statsDailyCap": STATS_DAILY_LIMIT,
-    "combinedApiSportsDailyBudget": f"{MAX_DAILY_REQUESTS} (48 live + 34 stats; {REQUESTS_HEADROOM} de margem)"
-}, ensure_ascii=False))
+
+def fetch_pre_match_lineups(window, data):
+    """Fetch /fixtures/lineups once near T-40 and again near T-15 for each fixture."""
+    fixture_map = cache["fixtureMap"]
+    checks = cache["lineupChecks"]
+    updated = 0
+
+    # Nearest kickoff first if the shared daily lineup allowance is nearly exhausted.
+    candidates = sorted(window, key=lambda item: item[2])
+    for match, start, delta in candidates:
+        if not (0 < delta <= LINEUP_LOOKAHEAD_SECONDS):
+            continue
+        key = str(match.get("id"))
+        mapping = fixture_map.get(key)
+        if not mapping:
+            continue
+
+        entry = checks.setdefault(key, {})
+        checkpoint = lineup_checkpoint(start, NOW, entry)
+        if checkpoint is None:
+            continue
+
+        try:
+            rows = request_json(
+                "fixtures/lineups",
+                {"fixture": mapping["fixtureId"]},
+                bucket="lineups",
+            )
+        except BudgetExhausted as error:
+            print("Verificação de onzes adiada:", error)
+            break
+        except Exception as error:
+            # The attempt is counted; leave the checkpoint unmarked to retry at the next run
+            # while the time window is still open.
+            print(f"Onzes {match.get('home')}–{match.get('away')}: {str(error)[:150]}")
+            continue
+
+        normalized = normalize_fixture_details(
+            {"lineups": rows},
+            match,
+            mapping.get("apiHome"),
+            mapping.get("apiAway"),
+        )
+        received = normalized.get("lineups") or []
+        previous = match.get("lineups") or []
+        merged = merge_lineups(previous, received)
+        if merged:
+            match["lineups"] = merged
+            match["lineupsUpdatedAt"] = NOW.isoformat()
+            if isinstance(match.get("live"), dict):
+                match["live"]["lineups"] = merged
+            updated += 1
+
+        entry[checkpoint] = {
+            "at": NOW.isoformat(),
+            "found": bool(received),
+        }
+        print(
+            f"Onzes T-{checkpoint} {match.get('home')}–{match.get('away')}: "
+            f"{len(received)} equipas devolvidas."
+        )
+
+    return updated
+
+
+def live_matches(window):
+    selected = []
+    for match, start, delta in window:
+        if delta > LIVE_KICKOFF_LEAD_SECONDS:
+            continue
+        if str(match.get("status") or "").upper() in {"FINISHED", "AWARDED"}:
+            continue
+        old_status = str((match.get("live") or {}).get("status") or "").upper()
+        if old_status in FINISHED_STATUSES:
+            continue
+        selected.append(match)
+    return selected
+
+
+def event_rows(row, match, api_home, api_away):
+    names = {api_home: match.get("home"), api_away: match.get("away")}
+    output = []
+    for event in row.get("events") or []:
+        timing = event.get("time") or {}
+        team = (event.get("team") or {}).get("name")
+        output.append({
+            "minute": timing.get("elapsed"),
+            "extra": timing.get("extra"),
+            "team": names.get(team, team),
+            "player": (event.get("player") or {}).get("name"),
+            "assist": (event.get("assist") or {}).get("name"),
+            "type": event.get("type"),
+            "detail": event.get("detail"),
+        })
+    return output
+
+
+def apply_fixture_row(row, match, mapping):
+    fixture = row.get("fixture") or {}
+    teams = row.get("teams") or {}
+    home = (teams.get("home") or {}).get("name") or mapping.get("apiHome")
+    away = (teams.get("away") or {}).get("name") or mapping.get("apiAway")
+    goals = row.get("goals") or {}
+    status = fixture.get("status") or {}
+    normalized = normalize_fixture_details(row, match, home, away)
+
+    lineups = merge_lineups(match.get("lineups") or [], normalized.get("lineups") or [])
+    if lineups:
+        match["lineups"] = lineups
+        match["lineupsUpdatedAt"] = NOW.isoformat()
+
+    live = {
+        "fixtureId": fixture.get("id"),
+        "status": status.get("short"),
+        "statusLong": status.get("long"),
+        "elapsed": status.get("elapsed"),
+        "extra": status.get("extra"),
+        "updatedAt": NOW.isoformat(),
+        "homeScore": goals.get("home"),
+        "awayScore": goals.get("away"),
+        "events": event_rows(row, match, home, away),
+        "stats": normalized.get("stats") or [],
+        "statsUpdatedAt": NOW.isoformat() if normalized.get("stats") else None,
+        "lineups": lineups,
+        "playerRatings": normalized.get("players") or [],
+    }
+    match["live"] = live
+    if normalized.get("players"):
+        match["playerRatings"] = normalized["players"]
+    return live
+
+
+def poll_live_fixtures(window, data):
+    candidates = live_matches(window)
+    fixture_map = cache["fixtureMap"]
+    match_by_fixture = {}
+    for match in candidates:
+        mapping = fixture_map.get(str(match.get("id")))
+        if mapping and mapping.get("fixtureId") is not None:
+            match_by_fixture[str(mapping["fixtureId"])] = (match, mapping)
+
+    if not match_by_fixture:
+        print("Sem jogos mapeados para o direto nesta janela; zero pedidos live.")
+        return 0
+
+    live_calls = int(cache["requestCounts"].get("live", 0) or 0)
+    if live_calls >= CATEGORY_LIMITS["live"]:
+        print("Limite diário de consultas live atingido; cache preservada.")
+        return 0
+    interval = SLOW_LIVE_INTERVAL_SECONDS if live_calls >= SLOW_LIVE_AFTER_CALLS else LIVE_INTERVAL_SECONDS
+    last_attempt = parse_dt(cache.get("liveAttemptedAt"))
+    if last_attempt and (NOW - last_attempt).total_seconds() < interval:
+        print(f"Cache live ainda válida; próxima consulta após {interval}s.")
+        return 0
+
+    fixture_ids = sorted(match_by_fixture)
+    updated = 0
+    for offset in range(0, len(fixture_ids), MAX_IDS_PER_REQUEST):
+        group = fixture_ids[offset:offset + MAX_IDS_PER_REQUEST]
+        try:
+            rows = request_json(
+                "fixtures",
+                {"ids": "-".join(group)},
+                bucket="live",
+                timeout=35,
+            )
+        except BudgetExhausted as error:
+            print("Sincronização live adiada:", error)
+            break
+        except Exception as error:
+            print("Falha na consulta live; marcador anterior preservado:", str(error)[:180])
+            continue
+
+        for row in rows:
+            fixture_id = str((row.get("fixture") or {}).get("id") or "")
+            target = match_by_fixture.get(fixture_id)
+            if not target:
+                continue
+            match, mapping = target
+            apply_fixture_row(row, match, mapping)
+            updated += 1
+
+    if updated:
+        cache["liveFetchedAt"] = NOW.isoformat()
+        data["liveUpdatedAt"] = NOW.isoformat()
+        data["liveSource"] = "API-Football (API-Sports)"
+    cache["liveAttemptedAt"] = NOW.isoformat()
+    print(
+        f"Live: {updated} jogos atualizados · "
+        f"{cache['requestCounts'].get('live', 0)}/{CATEGORY_LIMITS['live']} pedidos live hoje."
+    )
+    return updated
+
+
+def main():
+    if not KEY:
+        print("APIFOOTBALL_KEY ausente; sincronização API-Football ignorada.")
+        return
+    if not DATA_PATH.exists():
+        raise SystemExit("data.json em falta; não é possível sincronizar.")
+    data = json.loads(DATA_PATH.read_text(encoding="utf-8"))
+    if not isinstance(data.get("matches"), list) or not data["matches"]:
+        raise SystemExit("data.json não contém uma lista de jogos válida.")
+
+    initialize_cache()
+    window = match_window(data)
+    if not window:
+        print("Sem jogos na janela pré-jogo/live: 0 pedidos API-Football.")
+        atomic_json(CACHE_PATH, cache)
+        return
+
+    fetch_schedules(window)
+    map_fixtures(window)
+    lineup_updates = fetch_pre_match_lineups(window, data)
+    live_updates = poll_live_fixtures(window, data)
+
+    atomic_json(DATA_PATH, data)
+    atomic_json(CACHE_PATH, cache)
+    print(json.dumps({
+        "date": TODAY,
+        "windowMatches": len(window),
+        "lineupMatchesUpdated": lineup_updates,
+        "liveMatchesUpdated": live_updates,
+        "dailyRequests": cache.get("dailyRequests", 0),
+        "dailyAutomationCap": AUTOMATION_DAILY_LIMIT,
+        "providerDailyLimit": 100,
+        "remainingSafetyMargin": max(0, 100 - int(cache.get("dailyRequests", 0))),
+        "requestCounts": cache.get("requestCounts", {}),
+    }, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
