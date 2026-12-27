@@ -309,6 +309,9 @@ for dt, mid, match in upcoming:
     away_profile = team_profiles.get(away_ext_id) or {}
     external["homeTeamVenue"] = home_profile.get("venue") or {}
     external["awayTeamVenue"] = away_profile.get("venue") or {}
+    fixture_venue_id = str((external.get("venue") or {}).get("id") or "")
+    home_venue = home_profile.get("venue") or {}
+    external["venueDetails"] = home_venue if fixture_venue_id and str(home_venue.get("id") or "") == fixture_venue_id else {}
     league_info = LEAGUES.get(match.get("league"))
     country_code = league_info[1] if league_info else None
     match_city = (external.get("venue") or {}).get("city")
