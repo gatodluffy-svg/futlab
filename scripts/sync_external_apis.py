@@ -12,6 +12,7 @@ NOW = datetime.datetime.now(datetime.timezone.utc)
 TODAY = NOW.date()
 LOOKAHEAD_DAYS = 7
 MAX_ODDS_AND_PREDICTIONS = EXTERNAL_ODDS_PREDICTION_LIMIT
+MAX_API_FOOTBALL_REQUESTS = EXTERNAL_DAILY_REQUESTS
 API_FOOTBALL_DELAY = 6.2  # Free tier: 10 requests/minute.
 LEAGUES = {
     "Premier League": (39, "GB"),
@@ -71,32 +72,56 @@ def api_football(endpoint, params):
     global API_FOOTBALL_DISABLED
     if not API_FOOTBALL_KEY or API_FOOTBALL_DISABLED:
         return None
+    if "api_cache" in globals():
+        if api_cache.get("quotaDate") != TODAY.isoformat():
+            api_cache["quotaDate"] = TODAY.isoformat()
+            api_cache["apiCallsToday"] = 0
+        calls = int(api_cache.get("apiCallsToday", 0))
+        if calls >= MAX_API_FOOTBALL_REQUESTS:
+            API_FOOTBALL_DISABLED = True
+            print("API-Football: limite diário interno atingido; sem mais pedidos neste ciclo.")
+            return None
+        api_cache["apiCallsToday"] = calls + 1
+        api_cache["lastAttemptAt"] = NOW.isoformat()
     url = API_FOOTBALL_BASE + "/" + endpoint.lstrip("/") + "?" + urllib.parse.urlencode(params)
     headers = {"x-apisports-key": API_FOOTBALL_KEY, "Accept": "application/json", "User-Agent": "FutLab/1.0"}
-    for attempt in range(1):
-        try:
-            payload = get_json(url, headers=headers)
-            time.sleep(API_FOOTBALL_DELAY)
-            if payload.get("errors"):
-                print("API-Football devolveu erros em", endpoint, ":", str(payload["errors"])[:240])
-                return None
-            return payload.get("response") or []
-        except urllib.error.HTTPError as exc:
-            if exc.code in (401,403,429):
-                API_FOOTBALL_DISABLED = True
-                if "api_cache" in globals():
-                    api_cache["blockedUntil"] = (NOW + datetime.timedelta(hours=12)).isoformat()
-                print("API-Football", endpoint, "HTTP", exc.code, "- integração suspensa temporariamente para proteger a quota.")
-                return None
-            if 500 <= exc.code < 600:
-                print("API-Football", endpoint, "HTTP", exc.code, "- será tentado no próximo ciclo diário.")
-                return None
-            print("API-Football", endpoint, "HTTP", exc.code)
+    try:
+        payload = get_json(url, headers=headers)
+        time.sleep(API_FOOTBALL_DELAY)
+        if payload.get("errors"):
+            if "api_cache" in globals():
+                api_cache["lastErrorAt"] = NOW.isoformat()
+                api_cache["lastError"] = str(payload["errors"])[:240]
+            print("API-Football devolveu erros em", endpoint, ":", str(payload["errors"])[:240])
             return None
-        except Exception as exc:
-            print("API-Football", endpoint, "falhou:", str(exc)[:180])
+        if "api_cache" in globals():
+            api_cache["lastSuccessAt"] = NOW.isoformat()
+            api_cache.pop("lastError", None)
+        response = payload.get("response")
+        return response if isinstance(response, list) else None
+    except urllib.error.HTTPError as exc:
+        time.sleep(API_FOOTBALL_DELAY)
+        if "api_cache" in globals():
+            api_cache["lastErrorAt"] = NOW.isoformat()
+            api_cache["lastError"] = f"HTTP {exc.code} em {endpoint}"
+        if exc.code in (401, 403, 429):
+            API_FOOTBALL_DISABLED = True
+            if "api_cache" in globals():
+                api_cache["blockedUntil"] = (NOW + datetime.timedelta(hours=12)).isoformat()
+            print("API-Football", endpoint, "HTTP", exc.code, "- integração suspensa temporariamente para proteger a quota.")
             return None
-    return None
+        if 500 <= exc.code < 600:
+            print("API-Football", endpoint, "HTTP", exc.code, "- manter cache anterior e tentar mais tarde.")
+            return None
+        print("API-Football", endpoint, "HTTP", exc.code)
+        return None
+    except Exception as exc:
+        time.sleep(API_FOOTBALL_DELAY)
+        if "api_cache" in globals():
+            api_cache["lastErrorAt"] = NOW.isoformat()
+            api_cache["lastError"] = str(exc)[:180]
+        print("API-Football", endpoint, "falhou:", str(exc)[:180])
+        return None
 
 def open_meteo(url, params):
     try:
@@ -170,6 +195,12 @@ records = data.get("matches") or {}
 providers = data.setdefault("providers", {})
 api_cache = providers.setdefault("apiFootball", {})
 weather_cache = providers.setdefault("openMeteo", {})
+if api_cache.get("quotaDate") != TODAY.isoformat():
+    api_cache["quotaDate"] = TODAY.isoformat()
+    api_cache["apiCallsToday"] = 0
+api_cache.setdefault("fixturesStatus", "not_checked")
+api_cache.setdefault("teamsStatus", "not_checked")
+api_cache.setdefault("injuriesStatus", "not_checked")
 upcoming = []
 for mid, match in records.items():
     if str(match.get("status", "")).lower() not in ("not_started", "scheduled", "upcoming"):
@@ -192,51 +223,85 @@ if blocked_until and NOW < blocked_until:
     print("API-Football em pausa até", blocked_until.isoformat(), "para respeitar autenticação/limites.")
     raise SystemExit(0)
 
-# 1) Fixtures API-Football: seis chamadas por dia, uma por competição, para
-# relacionar os IDs dos dois fornecedores sem assumir que os IDs coincidem.
+# 1) Fixtures API-Football: uma resposta vazia válida é diferente de falha.
 fixture_cache_date = api_cache.get("fixturesFetchedDate")
-if fixture_cache_date != TODAY.isoformat():
-    ext_fixtures = []
-    coverage_by_league = {}
+fixture_retry_after = parse_dt(api_cache.get("fixturesRetryAfter"))
+refresh_fixtures = fixture_cache_date != TODAY.isoformat() and (
+    not fixture_retry_after or NOW >= fixture_retry_after
+)
+if refresh_fixtures:
+    ext_fixtures_new = []
+    coverage_new = {}
+    fixtures_complete = True
     season = TODAY.year if TODAY.month >= 7 else TODAY.year - 1
     date_from = TODAY.isoformat()
     date_to = (TODAY + datetime.timedelta(days=LOOKAHEAD_DAYS)).isoformat()
+    api_cache["fixturesAttemptedAt"] = NOW.isoformat()
     for league_name, (league_id, country_code) in LEAGUES.items():
         league_rows = api_football("leagues", {"id":league_id,"season":season})
-        if league_rows:
+        if league_rows is None:
+            fixtures_complete = False
+        elif league_rows:
             seasons = league_rows[0].get("seasons") or []
             season_row = next((x for x in seasons if x.get("year")==season), {})
-            coverage_by_league[str(league_id)] = season_row.get("coverage") or {}
+            coverage_new[str(league_id)] = season_row.get("coverage") or {}
         rows = api_football("fixtures", {
             "league": league_id, "season": season, "from": date_from, "to": date_to, "timezone": "UTC"
         })
-        if rows is not None:
+        if rows is None:
+            fixtures_complete = False
+        else:
             for row in rows:
                 row["_futlab_league"] = league_name
-                ext_fixtures.append(row)
+                ext_fixtures_new.append(row)
         time.sleep(0.15)
-    api_cache["fixtures"] = ext_fixtures
-    api_cache["coverage"] = coverage_by_league
-    api_cache["fixturesFetchedDate"] = TODAY.isoformat()
+    if fixtures_complete:
+        api_cache["fixtures"] = ext_fixtures_new
+        api_cache["coverage"] = coverage_new
+        api_cache["fixturesFetchedDate"] = TODAY.isoformat()
+        api_cache["fixturesStatus"] = "success"
+        api_cache["fixturesFetchedAt"] = NOW.isoformat()
+        api_cache.pop("fixturesRetryAfter", None)
+    else:
+        api_cache["fixturesStatus"] = "partial_failure"
+        api_cache["fixturesRetryAfter"] = (NOW + datetime.timedelta(hours=6)).isoformat()
+        print("API-Football fixtures: resposta parcial/falhada; cache válida anterior preservada.")
+    ext_fixtures = api_cache.get("fixtures") or []
 else:
     ext_fixtures = api_cache.get("fixtures") or []
+    if fixture_cache_date != TODAY.isoformat() and fixture_retry_after and NOW < fixture_retry_after:
+        api_cache["fixturesStatus"] = "stale_cache" if ext_fixtures else "retry_backoff"
 
-# Team and venue profiles: six calls/day provide stadium city, surface and capacity.
-if api_cache.get("teamsFetchedDate") != TODAY.isoformat():
-    team_profiles = {}
+# 2) Team and venue profiles: only fetch when fixtures are available.
+team_retry_after = parse_dt(api_cache.get("teamsRetryAfter"))
+refresh_teams = bool(ext_fixtures) and api_cache.get("teamsFetchedDate") != TODAY.isoformat() and (
+    not team_retry_after or NOW >= team_retry_after
+)
+if refresh_teams:
+    team_profiles_new = {}
+    teams_complete = True
     season = TODAY.year if TODAY.month >= 7 else TODAY.year - 1
+    api_cache["teamsAttemptedAt"] = NOW.isoformat()
     for league_name, (league_id, country_code) in LEAGUES.items():
         rows = api_football("teams", {"league":league_id,"season":season})
-        if rows is not None:
+        if rows is None:
+            teams_complete = False
+        else:
             for row in rows:
                 team = row.get("team") or {}
                 if team.get("id"):
-                    team_profiles[str(team["id"])] = {"team":team,"venue":row.get("venue") or {}}
+                    team_profiles_new[str(team["id"])] = {"team":team,"venue":row.get("venue") or {}}
         time.sleep(0.15)
-    api_cache["teams"] = team_profiles
-    api_cache["teamsFetchedDate"] = TODAY.isoformat()
-else:
-    team_profiles = api_cache.get("teams") or {}
+    if teams_complete:
+        api_cache["teams"] = team_profiles_new
+        api_cache["teamsFetchedDate"] = TODAY.isoformat()
+        api_cache["teamsStatus"] = "success"
+        api_cache.pop("teamsRetryAfter", None)
+    else:
+        api_cache["teamsStatus"] = "partial_failure"
+        api_cache["teamsRetryAfter"] = (NOW + datetime.timedelta(hours=6)).isoformat()
+        print("API-Football teams: resposta parcial/falhada; perfis anteriores preservados.")
+team_profiles = api_cache.get("teams") or {}
 
 # Match by competition, normalized home/away names and kickoff time (±4 hours).
 mapped = {}
@@ -264,14 +329,19 @@ for dt, mid, match in upcoming:
         ext = min(candidates, key=lambda x:x[0])[1]
         mapped[mid] = ext
 
-# 2) Injuries: API-Football supports batches of up to 20 fixture IDs.
+# 3) Lesões: guardar resultado vazio apenas quando todas as consultas necessárias
+# terminaram corretamente. Uma falha parcial nunca significa "sem lesões".
 injuries_fetched = api_cache.get("injuriesFetchedAt")
+injuries_retry_after = parse_dt(api_cache.get("injuriesRetryAfter"))
 refresh_injuries = True
 if injuries_fetched:
     last = parse_dt(injuries_fetched)
     refresh_injuries = not last or (NOW-last).total_seconds() >= 24*3600
+if injuries_retry_after and NOW < injuries_retry_after:
+    refresh_injuries = False
 if refresh_injuries and mapped:
     injury_ids = []
+    eligible_coverage = False
     for _, mid, _ in upcoming:
         if len(injury_ids) >= 60:
             break
@@ -279,27 +349,42 @@ if refresh_injuries and mapped:
         if not ext:
             continue
         league_id = str((ext.get("league") or {}).get("id") or "")
-        if not (api_cache.get("coverage",{}).get(league_id,{}) or {}).get("injuries",False):
-            continue
-        fixture_id = str((ext.get("fixture") or {}).get("id") or "")
-        if fixture_id:
-            injury_ids.append(fixture_id)
-    injury_map = {}
-    for start in range(0, len(injury_ids), 20):
-        rows = api_football("injuries", {"ids": "-".join(injury_ids[start:start+20])})
-        if rows is None:
-            continue
-        for row in rows:
-            fixture_id = str((row.get("fixture") or {}).get("id") or "")
+        if (api_cache.get("coverage",{}).get(league_id,{}) or {}).get("injuries",False):
+            eligible_coverage = True
+            fixture_id = str((ext.get("fixture") or {}).get("id") or "")
             if fixture_id:
-                injury_map.setdefault(fixture_id, []).append(row)
-        time.sleep(0.15)
-    api_cache["injuriesByFixture"] = injury_map
-    api_cache["injuriesFetchedAt"] = NOW.isoformat()
+                injury_ids.append(fixture_id)
+    if injury_ids:
+        injury_map_new = {}
+        injuries_complete = True
+        for start in range(0, len(injury_ids), 20):
+            rows = api_football("injuries", {"ids": "-".join(injury_ids[start:start+20])})
+            if rows is None:
+                injuries_complete = False
+                continue
+            for row in rows:
+                fixture_id = str((row.get("fixture") or {}).get("id") or "")
+                if fixture_id:
+                    injury_map_new.setdefault(fixture_id, []).append(row)
+            time.sleep(0.15)
+        if injuries_complete:
+            api_cache["injuriesByFixture"] = injury_map_new
+            api_cache["injuriesFetchedAt"] = NOW.isoformat()
+            api_cache["injuriesStatus"] = "success"
+            api_cache.pop("injuriesRetryAfter", None)
+        else:
+            api_cache["injuriesStatus"] = "partial_failure"
+            api_cache["injuriesRetryAfter"] = (NOW + datetime.timedelta(hours=6)).isoformat()
+            print("API-Football injuries: lote parcial/falhado; cache anterior preservada.")
+    elif not eligible_coverage:
+        api_cache["injuriesStatus"] = "not_covered"
+    else:
+        api_cache["injuriesStatus"] = "no_eligible_fixtures"
 
-# 3) Odds and an independent external prediction benchmark. Both are cached for
-# 24h. Conservative maximum: 18 league/fixture/team calls + up to 3 injury batches +
-# 9 odds + 9 predictions = 39 API-Sports calls/day for this enrichment job.
+
+# 4) Odds and independent predictions are context only. Shared request ceiling:
+# 18 league/fixture/team calls + up to 3 injury batches + 4 odds + 4 predictions.
+
 for dt, mid, match in upcoming:
     ext = mapped.get(mid)
     if not ext:
@@ -340,10 +425,12 @@ for dt, mid, match in upcoming:
     coverage = api_cache.get("coverage",{}).get(str((ext.get("league") or {}).get("id") or ""),{}) or {}
     if injuries is not None:
         external["injuries"] = injuries
-    elif api_cache.get("injuriesFetchedAt") and coverage.get("injuries",False):
+    elif api_cache.get("injuriesStatus") == "success" and api_cache.get("injuriesFetchedAt") and coverage.get("injuries",False):
         external["injuries"] = []
     elif not coverage.get("injuries",False):
         external["injuriesUnavailable"] = "sem cobertura declarada para esta liga/época"
+    else:
+        external["injuriesUnavailable"] = "consulta sem resposta completa validada; ausência não confirmada"
     external["injuriesFetchedAt"] = api_cache.get("injuriesFetchedAt")
 
     mapped_order = [candidate_id for _,candidate_id,_ in upcoming if mapped.get(candidate_id)]
@@ -367,7 +454,7 @@ for dt, mid, match in upcoming:
                 external[field + "FetchedAt"] = NOW.isoformat()
                 external.pop(field + "RetryAfter", None)
             else:
-                external[field + "RetryAfter"] = (NOW + datetime.timedelta(hours=24)).isoformat()
+                external[field + "RetryAfter"] = (NOW + datetime.timedelta(hours=6)).isoformat()
             time.sleep(0.15)
 
     # 4) Weather by the venue city. Open-Meteo needs a place coordinate; it is
@@ -408,17 +495,22 @@ for dt, mid, match in upcoming:
                         "windGustKmh":at("wind_gusts_10m"),"weatherCode":code,
                         "description":weather_label(code),"fetchedAt":NOW.isoformat()
                     }
-    context["apiFootball"]["lastUpdated"] = NOW.isoformat()
+    context["apiFootball"]["lastUpdated"] = api_cache.get("lastSuccessAt")
 
 data["providers"] = providers
 data["updatedAt"] = NOW.isoformat()
 atomic_json(DATA_PATH, data)
 print(json.dumps({
+    "apiFootballStatus":api_cache.get("fixturesStatus", "not_checked"),
     "apiFootballFixtures":len(ext_fixtures),
     "mappedUpcoming":len(mapped),
+    "injuriesStatus":api_cache.get("injuriesStatus", "not_checked"),
     "injuriesFixtures":len(api_cache.get("injuriesByFixture") or {}),
     "coverageLeagues":len(api_cache.get("coverage") or {}),
+    "apiFootballCallsToday":api_cache.get("apiCallsToday", 0),
+    "apiFootballLastSuccessAt":api_cache.get("lastSuccessAt"),
     "weatherPlaces":len(weather_cache.get("places") or {}),
+    "weatherForecastPlaces":len(weather_cache.get("forecasts") or {}),
     "oddsAndPredictionsLimit":MAX_ODDS_AND_PREDICTIONS,
     "estimatedApiFootballDailyRequestCeiling":EXTERNAL_DAILY_REQUESTS
 }, ensure_ascii=False))
