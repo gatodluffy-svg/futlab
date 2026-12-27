@@ -1,4 +1,5 @@
 import json, math
+from scripts.pitchapi_utils import parse_metric_number
 from pathlib import Path
 
 SOURCE = Path("pitchapi-data.json")
@@ -11,10 +12,7 @@ def metric(stats, period_name, key, side):
         for group in period.get("groups", []):
             for item in group.get("items", []):
                 if item.get("key") == key:
-                    try:
-                        return float(str(item.get(side, "")).split()[0])
-                    except (TypeError, ValueError):
-                        return None
+                    return parse_metric_number(item, side)
     return None
 
 def poisson(lam):
