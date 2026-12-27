@@ -63,6 +63,10 @@
       disclaimer.className="pitch-xg-note";
       disclaimer.textContent="Forma e métricas históricas. V = vitória, E = empate, D = derrota. xG mede qualidade das ocasiões; xGA, a qualidade concedida. Dados em falta não são tratados como zero.";
       panel.appendChild(disclaimer);
+      const checklist=document.createElement("small");
+      checklist.className="pitch-xg-note";
+      checklist.textContent="Checklist: forma, golos, xG/xGA, remates, xGOT e casa/fora (consoante a amostra). Ainda por integrar/validar: força dos adversários, descanso, lesões e suspensões, alinhamentos confirmados, odds e calibração histórica.";
+      panel.appendChild(checklist);
       const target=card.querySelector(".top3bets")||card.querySelector("footer")||card;
       target.insertAdjacentElement("afterend",panel);
     });
