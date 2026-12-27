@@ -1,0 +1,48 @@
+name: FutLab odds (3 chamadas por dia)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 7,12,17 * * *"
+permissions:
+  contents: write
+concurrency:
+  group: futlab-odds-sync
+  cancel-in-progress: false
+jobs:
+  odds:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Obter repositório
+        uses: actions/checkout@v4
+      - name: Recolher odds com limite diário rígido
+        env:
+          ODDAPI_KEY: ${{ secrets.ODDAPI_KEY }}
+        run: |
+          python3 -m py_compile scripts/sync_odds.py scripts/live_utils.py scripts/merge_odds_publish.py
+          if [ -z "$ODDAPI_KEY" ]; then
+            echo "ODDAPI_KEY em falta; não foram feitos pedidos."
+            exit 0
+          fi
+          python3 scripts/sync_odds.py
+      - name: Publicar sem sobrescrever dados live concorrentes
+        run: |
+          cp data.json /tmp/futlab-odds-data.json
+          cp odds-cache.json /tmp/futlab-odds-cache.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            python3 scripts/merge_odds_publish.py /tmp/futlab-odds-data.json /tmp/futlab-odds-cache.json data.json
+            git add data.json odds-cache.json
+            git commit -m "Refresh FutLab match odds" || true
+            if git push; then
+              echo "Odds publicados no attempt $attempt."
+              exit 0
+            fi
+            echo "Atualização concorrente; nova tentativa $attempt/3."
+            sleep 3
+          done
+          exit 1
