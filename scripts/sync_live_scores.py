@@ -19,7 +19,7 @@ TODAY = NOW.date().isoformat()
 def norm(value):
     value = unicodedata.normalize("NFKD", str(value or ""))
     value = "".join(c for c in value if not unicodedata.combining(c)).lower()
-    value = re.sub(r"\b(football club|soccer club|fc|afc|cf|sc|club)\\b", " ", value)
+    value = re.sub(r"\b(football club|soccer club|fc|afc|cf|sc|club)\b", " ", value)
     value = re.sub(r"[^a-z0-9]+", " ", value)
     return re.sub(r"\s+", " ", value).strip()
 
