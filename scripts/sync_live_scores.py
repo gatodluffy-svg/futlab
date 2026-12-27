@@ -4,8 +4,8 @@ import datetime, json, os, urllib.request, tempfile, re, unicodedata
 from pathlib import Path
 KEY=os.environ.get("APIFOOTBALL_KEY","").strip()
 PROXY=os.environ.get("APIFOOTBALL_PROXY","").strip()
-if not KEY or not PROXY:
- print("Live sync skipped: APIFOOTBALL_KEY/APIFOOTBALL_PROXY missing."); raise SystemExit(0)
+if not KEY:
+ print("Live sync skipped: APIFOOTBALL_KEY missing."); raise SystemExit(0)
 def norm(s):
  s=unicodedata.normalize("NFKD",str(s or "")); s="".join(c for c in s if not unicodedata.combining(c)).lower()
  s=re.sub(r"\b(football club|soccer club|fc|afc|cf|sc|club)\b"," ",s)
@@ -15,7 +15,7 @@ def dt(s):
  except:return None
 p=json.loads(Path("data.json").read_text(encoding="utf-8"))
 req=urllib.request.Request("https://v3.football.api-sports.io/fixtures?live=all",headers={"x-apisports-key":KEY,"Accept":"application/json","User-Agent":"FutLab/1.0"})
-opener=urllib.request.build_opener(urllib.request.ProxyHandler({"https":PROXY}))
+opener=urllib.request.build_opener(urllib.request.ProxyHandler({"https":PROXY} if PROXY else {}))
 with opener.open(req,timeout=30) as r: api=json.loads(r.read().decode("utf-8"))
 if api.get("errors"): raise SystemExit("API live error: "+str(api["errors"])[:200])
 rows=api.get("response") or []; updated=0
