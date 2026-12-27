@@ -17,7 +17,8 @@ LEAGUES = {
 HEADERS = {"X-API-KEY": KEY, "Accept": "application/json", "User-Agent": "FutLab/1.0"}
 TODAY = datetime.datetime.now(datetime.timezone.utc)
 CUTOFF = TODAY - datetime.timedelta(days=240)
-MAX_ENRICH = 60
+MAX_ENRICH = 10
+MAX_LINEUPS = 12
 DELAY = 0.13
 CACHE_PATH = Path("pitchapi-data.json")
 CATALOG_PATH = Path("pitchapi-leagues.json")
@@ -140,15 +141,13 @@ for dt, m in finished:
             retry = True
     if last and not retry:
         continue
-    if all(old.get("details", {}).get(k) is not None for k in ("shots","stats","advanced","events","lineups","h2h","momentum")):
+    if all(old.get("details", {}).get(k) is not None for k in ("shots","stats","advanced")):
         continue
     if updated >= MAX_ENRICH:
         break
     details = old.get("details", {})
     for key, suffix in [
-        ("shots","shots"), ("stats","stats"), ("advanced","advanced"),
-        ("events","events"), ("lineups","lineups"), ("h2h","h2h"),
-        ("momentum","momentum")
+        ("shots","shots"), ("stats","stats"), ("advanced","advanced")
     ]:
         if details.get(key):
             continue
@@ -170,7 +169,7 @@ for dt, m in finished:
 
 # Confirmed/predicted lineups for near-term fixtures; keep the API's confirmed flag.
 lineup_updates = 0
-for dt, m in upcoming:
+for dt, m in upcoming[:MAX_LINEUPS]:
     mid = m["id"]
     old = records.get(mid, {})
     last = old.get("lineupFetched")
@@ -210,8 +209,9 @@ for rec in records.values():
         hg = ag = None
     shots_data = (rec.get("details") or {}).get("shots") or {}
     periods = unwrap_list(shots_data, "periods")
-    sums = {home["id"]: {"xg":0.0,"xgot":0.0,"shots":0},
-            away["id"]: {"xg":0.0,"xgot":0.0,"shots":0}}
+    sums = {home["id"]: {"xg":0.0,"xgot":0.0,"shots":0,"xg_n":0,"xgot_n":0},
+            away["id"]: {"xg":0.0,"xgot":0.0,"shots":0,"xg_n":0,"xgot_n":0}}
+    has_shot_feed = bool(periods)
     for period in periods:
         for shot in period.get("shots", []):
             tid = shot.get("team_id")
@@ -220,8 +220,10 @@ for rec in records.values():
             sums[tid]["shots"] += 1
             if isinstance(shot.get("expected_goals"), (int,float)):
                 sums[tid]["xg"] += shot["expected_goals"]
+                sums[tid]["xg_n"] += 1
             if isinstance(shot.get("expected_goals_on_target"), (int,float)):
                 sums[tid]["xgot"] += shot["expected_goals_on_target"]
+                sums[tid]["xgot_n"] += 1
     stamp = rec.get("time_utc") or ""
     for team, opp, gf, ga, is_home in (
         (home,away,hg,ag,True),(away,home,ag,hg,False)
@@ -229,9 +231,11 @@ for rec in records.values():
         v, o = sums[team["id"]], sums[opp["id"]]
         team_games.setdefault(team["id"], {"name":team.get("name"),"games":[]})["games"].append({
             "date":stamp, "home":is_home, "goalsFor":gf, "goalsAgainst":ga,
-            "xgFor":v["xg"], "xgAgainst":o["xg"],
-            "shotsFor":v["shots"], "shotsAgainst":o["shots"],
-            "xgotFor":v["xgot"]
+            "xgFor":v["xg"] if v["xg_n"] else None,
+            "xgAgainst":o["xg"] if o["xg_n"] else None,
+            "shotsFor":v["shots"] if has_shot_feed else None,
+            "shotsAgainst":o["shots"] if has_shot_feed else None,
+            "xgotFor":v["xgot"] if v["xgot_n"] else None
         })
 
 teams = {}
@@ -275,7 +279,7 @@ out = {
     "enrichedMatches":sum(1 for x in records.values() if (x.get("details") or {}).get("shots")),
     "teamCount":len(teams), "teams":teams, "matches":records,
     "lastRun":{"enriched":updated,"lineups":lineup_updates,"optionalErrors":errors,
-               "finishedCandidates":len(finished),"upcomingCandidates":len(upcoming)}
+               "finishedCandidates":len(finished),"upcomingCandidates":len(upcoming),"lineupLimit":MAX_LINEUPS,"enrichLimit":MAX_ENRICH}
 }
 atomic_json(CACHE_PATH, out)
 print(json.dumps(out["lastRun"], ensure_ascii=False))
