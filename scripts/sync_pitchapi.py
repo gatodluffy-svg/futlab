@@ -19,6 +19,7 @@ TODAY = datetime.datetime.now(datetime.timezone.utc)
 CUTOFF = TODAY - datetime.timedelta(days=240)
 MAX_ENRICH = 50
 MAX_PLAYER_ENRICH = 15
+PLAYER_LOOKBACK_DAYS = 60
 MAX_LINEUPS = 20
 MAX_CONTEXT = 40
 DELAY = 0.35
@@ -245,6 +246,8 @@ for dt, m in finished:
 # documented 15,000-request/day free allowance.
 player_updates = 0
 for dt, m in finished:
+    if dt < TODAY - datetime.timedelta(days=PLAYER_LOOKBACK_DAYS):
+        continue
     if player_updates >= MAX_PLAYER_ENRICH:
         break
     mid = m["id"]
@@ -734,7 +737,7 @@ out = {
     "enrichedMatches":sum(1 for x in records.values() if (x.get("details") or {}).get("shots")),
     "teamCount":len(teams), "teams":teams, "matches":records,
     "lastRun":{"enriched":updated,"playerDetails":player_updates,"lineups":lineup_updates,"context":context_updates,"optionalErrors":errors,
-               "finishedCandidates":len(finished),"upcomingCandidates":len(upcoming),"lineupLimit":MAX_LINEUPS,"enrichLimit":MAX_ENRICH,"playerEnrichLimit":MAX_PLAYER_ENRICH}
+               "finishedCandidates":len(finished),"upcomingCandidates":len(upcoming),"lineupLimit":MAX_LINEUPS,"enrichLimit":MAX_ENRICH,"playerEnrichLimit":MAX_PLAYER_ENRICH,"playerLookbackDays":PLAYER_LOOKBACK_DAYS}
 }
 atomic_json(CACHE_PATH, out)
 print(json.dumps(out["lastRun"], ensure_ascii=False))
