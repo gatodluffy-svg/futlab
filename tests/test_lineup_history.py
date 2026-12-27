@@ -1,3 +1,4 @@
+import json
 import unittest
 
 from scripts.sync_lineups import (
