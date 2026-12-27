@@ -11,19 +11,26 @@ snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
 latest = json.loads(latest_path.read_text(encoding="utf-8"))
 latest_matches = {str(match.get("id")): match for match in latest.get("matches", [])}
 merged = 0
+lineups_merged = 0
 
 for source in snapshot.get("matches", []):
     live = source.get("live")
-    if not isinstance(live, dict):
-        continue
     target = latest_matches.get(str(source.get("id")))
     if target is None:
         continue
-    target_stamp = str((target.get("live") or {}).get("updatedAt") or "")
-    source_stamp = str(live.get("updatedAt") or "")
-    if source_stamp >= target_stamp:
-        target["live"] = live
-        merged += 1
+    if isinstance(live, dict):
+        target_stamp = str((target.get("live") or {}).get("updatedAt") or "")
+        source_stamp = str(live.get("updatedAt") or "")
+        if source_stamp >= target_stamp:
+            target["live"] = live
+            merged += 1
+    if isinstance(source.get("lineups"), list):
+        source_lineups_stamp = str(source.get("lineupsUpdatedAt") or "")
+        target_lineups_stamp = str(target.get("lineupsUpdatedAt") or "")
+        if source_lineups_stamp and source_lineups_stamp >= target_lineups_stamp:
+            target["lineups"] = source["lineups"]
+            target["lineupsUpdatedAt"] = source_lineups_stamp
+            lineups_merged += 1
 
 source_stamp = str(snapshot.get("liveUpdatedAt") or "")
 latest_stamp = str(latest.get("liveUpdatedAt") or "")
@@ -32,4 +39,4 @@ if source_stamp >= latest_stamp and source_stamp:
     latest["liveSource"] = snapshot.get("liveSource", "API-Sports")
 
 latest_path.write_text(json.dumps(latest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-print(f"Live fields merged into current data.json: {merged} matches")
+print(f"Live fields merged: {merged} matches; pre-match lineups merged: {lineups_merged} matches")
