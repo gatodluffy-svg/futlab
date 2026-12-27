@@ -118,13 +118,17 @@ jobs:
           PY
       - name: Validar sintaxe dos scripts e modelos
         run: |
-          python3 -m py_compile scripts/sync_pitchapi.py scripts/backtest_pitchapi.py
+          python3 -m py_compile scripts/sync_pitchapi.py scripts/sync_external_apis.py scripts/backtest_pitchapi.py
           node --check bets.js
           node --check pitchapi.js
       - name: Sincronizar xG, remates e estatísticas avançadas PitchAPI
         env:
           PITCHAPI: ${{ secrets.PITCHAPI }}
         run: python3 scripts/sync_pitchapi.py
+      - name: Enriquecer com lesões, odds, previsões externas e meteorologia
+        env:
+          APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
+        run: python3 scripts/sync_external_apis.py
       - name: Avaliar previsões históricas (backtest cronológico)
         run: python3 scripts/backtest_pitchapi.py
       - name: Guardar data.json sem perder alterações recentes na main
