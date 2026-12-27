@@ -278,9 +278,16 @@ const norm=s=>{
       const surface=meta.stadium?.surface||meta.stadium?.pitch_type||meta.venue?.surface||"";
       const dimensions=meta.stadium?.dimensions||meta.venue?.dimensions||"";
       const capacity=meta.stadium?.capacity||meta.venue?.capacity||"";
-      const refereeRow=document.createElement("small");
-      refereeRow.textContent="Árbitro: "+(referee||"não indicado pela API")+". Estádio: "+(stadium||"não indicado pela API")+(city?" · "+city:"")+(surface?" · piso: "+surface:"")+(dimensions?" · dimensões: "+dimensions:"")+(capacity?" · capacidade: "+capacity:"")+".";
-      contextBody.appendChild(refereeRow);
+      const venueDetails=apiFootball.venueDetails||{};
+      const venueRow=document.createElement("small");
+      venueRow.textContent="Árbitro: "+(referee||"não indicado pela API")+". Estádio: "+(stadium||apiFootball.venue?.name||"não indicado pela API")+(city?" · "+city:"")+(venueDetails.surface?" · piso: "+venueDetails.surface:"")+(venueDetails.capacity?" · capacidade: "+Number(venueDetails.capacity).toLocaleString("pt-PT"):"")+". Dimensões do relvado e condição real: sem dados confirmados.";
+      contextBody.appendChild(venueRow);
+      const travel=apiFootball.travel;
+      const travelRow=document.createElement("small");
+      travelRow.textContent=travel
+        ?"Deslocação geográfica aproximada (linha reta): "+(travel.homeTeamCity||"cidade da equipa da casa indisponível")+" → estádio "+(travel.homeDistanceKm===null?"—":fmt(travel.homeDistanceKm)+" km")+"; "+(travel.awayTeamCity||"cidade da equipa visitante indisponível")+" → estádio "+(travel.awayDistanceKm===null?"—":fmt(travel.awayDistanceKm)+" km")+". Não é distância de estrada/voo."
+        :"Distância de viagem: sem cidades de origem confirmadas.";
+      contextBody.appendChild(travelRow);
       const profile=context.refereeProfile;
       const profileRow=document.createElement("small");
       profileRow.textContent=profile
