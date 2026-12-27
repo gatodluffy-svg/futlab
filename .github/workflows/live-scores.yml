@@ -22,7 +22,7 @@ jobs:
         env:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
         run: python3 scripts/sync_live_scores.py
-      - name: Validate data and publish
+      - name: Validate data and publish safely
         env:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
         run: |
@@ -35,10 +35,51 @@ jobs:
               print("Live sync disabled: configure APIFOOTBALL_KEY in repository Actions secrets.")
               raise SystemExit(0)
           assert d.get("liveUpdatedAt")
-          print("Live data JSON validated.")
+          json.load(open("api-sports-live-cache.json",encoding="utf-8"))
+          print("Live data and persistent API quota cache validated.")
           PY
+          cp data.json /tmp/futlab-live-data.json
+          cp api-sports-live-cache.json /tmp/futlab-live-cache.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data.json api-sports-live-cache.json
-          git commit -m "Refresh FutLab live scores and events" || exit 0
-          git push
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            cp /tmp/futlab-live-cache.json api-sports-live-cache.json
+            python3 - <<'PY'
+            import json, datetime
+            old=json.load(open("/tmp/futlab-live-data.json",encoding="utf-8"))
+            current=json.load(open("data.json",encoding="utf-8"))
+            by_id={str(m.get("id")):m for m in current.get("matches",[])}
+            applied=0
+            for source in old.get("matches",[]):
+                live=source.get("live")
+                if not live:
+                    continue
+                target=by_id.get(str(source.get("id")))
+                if not target:
+                    continue
+                old_stamp=(target.get("live") or {}).get("updatedAt") or ""
+                new_stamp=live.get("updatedAt") or ""
+                if new_stamp >= old_stamp:
+                    target["live"]=live
+                    applied+=1
+            old_stamp=old.get("liveUpdatedAt") or ""
+            current_stamp=current.get("liveUpdatedAt") or ""
+            if old_stamp >= current_stamp:
+                current["liveUpdatedAt"]=old_stamp
+                current["liveSource"]=old.get("liveSource","API-Sports")
+            json.dump(current,open("data.json","w",encoding="utf-8"),ensure_ascii=False,separators=(",",":"))
+            print("Merged live updates into newest main data:",applied,"matches")
+            PY
+            git add data.json api-sports-live-cache.json
+            git commit -m "Refresh FutLab live scores and events" || true
+            if git push; then
+              echo "Live data/cache published on attempt $attempt."
+              exit 0
+            fi
+            echo "Concurrent main update; retrying publication ($attempt/3)."
+            sleep 3
+          done
+          echo "Unable to publish live data after 3 attempts."
+          exit 1
