@@ -72,7 +72,7 @@ def api_football(endpoint, params):
         return None
     url = API_FOOTBALL_BASE + "/" + endpoint.lstrip("/") + "?" + urllib.parse.urlencode(params)
     headers = {"x-apisports-key": API_FOOTBALL_KEY, "Accept": "application/json", "User-Agent": "FutLab/1.0"}
-    for attempt in range(3):
+    for attempt in range(1):
         try:
             payload = get_json(url, headers=headers)
             time.sleep(API_FOOTBALL_DELAY)
@@ -88,8 +88,8 @@ def api_football(endpoint, params):
                 print("API-Football", endpoint, "HTTP", exc.code, "- integração suspensa temporariamente para proteger a quota.")
                 return None
             if 500 <= exc.code < 600:
-                time.sleep(5 * (attempt + 1))
-                continue
+                print("API-Football", endpoint, "HTTP", exc.code, "- será tentado no próximo ciclo diário.")
+                return None
             print("API-Football", endpoint, "HTTP", exc.code)
             return None
         except Exception as exc:
@@ -178,10 +178,9 @@ if fixture_cache_date != TODAY.isoformat():
                 row["_futlab_league"] = league_name
                 ext_fixtures.append(row)
         time.sleep(0.15)
-    if ext_fixtures or coverage_by_league:
-        api_cache["fixtures"] = ext_fixtures
-        api_cache["coverage"] = coverage_by_league
-        api_cache["fixturesFetchedDate"] = TODAY.isoformat()
+    api_cache["fixtures"] = ext_fixtures
+    api_cache["coverage"] = coverage_by_league
+    api_cache["fixturesFetchedDate"] = TODAY.isoformat()
 else:
     ext_fixtures = api_cache.get("fixtures") or []
 
@@ -285,7 +284,7 @@ for dt, mid, match in upcoming:
                 external[field + "FetchedAt"] = NOW.isoformat()
                 external.pop(field + "RetryAfter", None)
             else:
-                external[field + "RetryAfter"] = (NOW + datetime.timedelta(hours=6)).isoformat()
+                external[field + "RetryAfter"] = (NOW + datetime.timedelta(hours=24)).isoformat()
             time.sleep(0.15)
 
     # 4) Weather by the venue city. Open-Meteo needs a place coordinate; it is
