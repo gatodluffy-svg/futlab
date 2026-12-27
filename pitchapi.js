@@ -46,6 +46,19 @@
         grid.appendChild(item);
       });
       panel.appendChild(grid);
+      // Make recent form and xG visible alongside TOP 3. Probabilities remain those of the core model.
+      const top3=card.querySelector(".top3bets");
+      if(top3 && !top3.querySelector(".pitch-context-note")){
+        const note=document.createElement("p");
+        note.className="pitch-context-note";
+        const describe=(name,t)=>{
+          if(!t) return name+": sem amostra PitchAPI";
+          const form=(t.form||"").split("").join(" · ") || "sem forma";
+          return name+": "+form+" ("+(t.wins??0)+"V "+(t.draws??0)+"E "+(t.losses??0)+"D), xG "+fmt(t.xgFor)+", xGA "+fmt(t.xgAgainst)+", "+t.matches+" jogos";
+        };
+        note.textContent="Contexto recente PitchAPI — "+describe(names[0],a)+"; "+describe(names[1],b)+". As percentagens TOP 3 continuam a vir do modelo principal; estas métricas são contexto adicional, não uma probabilidade recalculada.";
+        top3.insertBefore(note,top3.querySelector(".top3-list")||top3.firstChild);
+      }
       const disclaimer=document.createElement("small");
       disclaimer.className="pitch-xg-note";
       disclaimer.textContent="Forma e métricas históricas. V = vitória, E = empate, D = derrota. xG mede qualidade das ocasiões; xGA, a qualidade concedida. Dados em falta não são tratados como zero.";
