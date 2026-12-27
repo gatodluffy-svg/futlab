@@ -2,7 +2,7 @@
 """Sync live scores from API-Sports with a persistent daily cache and quota cap."""
 import datetime, hashlib, json, os, re, tempfile, unicodedata, urllib.request
 from pathlib import Path
-from live_utils import mark_missing_live_matches
+from live_utils import mark_missing_live_matches, store_fixture_stats
 from api_quota import LIVE_FIXTURE_REQUESTS, LIVE_STATS_REQUESTS, MAX_DAILY_REQUESTS
 from urllib.parse import urlencode
 
@@ -164,9 +164,7 @@ for row in sorted(live_rows, key=stats_priority):
             cache["fixtureStats"][fixture_id] = stats_cache
             try:
                 stats = fixture_stats(fixture_id)
-                cache["fixtureStats"][fixture_id] = {
-                    "attemptedAt": NOW.isoformat(), "fetchedAt": NOW.isoformat(), "data": stats
-                }
+                stats_cache = store_fixture_stats(cache, fixture_id, stats, NOW.isoformat())
             except Exception as exc:
                 print("Estatísticas live falharam; cache usado:", str(exc)[:140])
         match["live"] = {
