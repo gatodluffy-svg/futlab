@@ -143,7 +143,7 @@ g.FutLabTop3=top3;
 g.FutLabRefreshTop3=function(){
  const records=g.__FutLabTop3Records||{};
  document.querySelectorAll(".card.match").forEach(card=>{
-  const names=[...card.querySelectorAll(".team-line")].map(el=>el.querySelector("span")?.textContent?.trim()||"");
+  const names=[...card.querySelectorAll(".team-line")].map(el=>{const spans=[...el.querySelectorAll("span")];const name=spans.find(s=>!s.classList.contains("badge"))||spans[spans.length-1];return name?.textContent?.trim()||"";});
   if(names.length<2)return;
   const rec=records[norm(names[0])+"|"+norm(names[1])];
   const list=card.querySelector(".top3-list");
