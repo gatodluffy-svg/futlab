@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts.live_utils import in_match_window, mark_missing_live_matches, same_team, store_fixture_stats, with_calendar_names
+from scripts.live_utils import in_match_window, mark_missing_live_matches, normalize_fixture_details, same_team, store_fixture_stats, with_calendar_names
 from merge_live import merge_live_data
 from build_app_data import build_app_data
 
@@ -76,6 +76,47 @@ class LiveMatchingTests(unittest.TestCase):
         now = datetime.datetime(2026, 12, 27, 12, 0, tzinfo=datetime.timezone.utc)
         self.assertTrue(in_match_window([{"date": "2026-12-27T11:00:00Z"}], now))
         self.assertFalse(in_match_window([{"date": "2026-12-27T20:00:00Z"}], now))
+
+
+class FixtureDetailsTests(unittest.TestCase):
+    def test_lineups_and_player_ratings_are_normalized(self):
+        details = {
+            "statistics": [{
+                "team": {"name": "Manchester City"},
+                "statistics": [{"type": "Corner Kicks", "value": 7}, {"type": "Ball Possession", "value": "61%"}],
+            }],
+            "lineups": [{
+                "team": {"id": 50, "name": "Manchester City", "colors": {"player": {"primary": "5badff"}}},
+                "formation": "4-3-3",
+                "coach": {"name": "Coach"},
+                "startXI": [{"player": {"id": 617, "name": "Ederson", "number": 31, "pos": "G", "grid": "1:1"}}],
+                "substitutes": [],
+            }],
+            "players": [{
+                "team": {"id": 50, "name": "Manchester City"},
+                "players": [{"player": {"id": 617, "name": "Ederson"}, "statistics": [{
+                    "games": {"minutes": 90, "number": 31, "position": "G", "rating": "7.2", "substitute": False}
+                }]}],
+            }],
+        }
+        match = {"home": "Manchester City FC", "away": "Chelsea FC"}
+        normalized = normalize_fixture_details(details, match, "Manchester City", "Chelsea")
+        self.assertEqual(normalized["stats"][0]["team"], "Manchester City FC")
+        self.assertEqual(normalized["stats"][0]["corners"], 7.0)
+        self.assertEqual(normalized["lineups"][0]["formation"], "4-3-3")
+        self.assertEqual(normalized["lineups"][0]["startXI"][0]["number"], 31)
+        self.assertEqual(normalized["lineups"][0]["startXI"][0]["rating"], 7.2)
+        self.assertEqual(normalized["players"][0]["rating"], 7.2)
+
+    def test_unavailable_ratings_remain_empty_not_zero(self):
+        normalized = normalize_fixture_details(
+            {"players": [{"team": {"name": "Manchester City"}, "players": [
+                {"player": {"id": 617, "name": "Ederson"}, "statistics": [{"games": {"rating": None}}]}
+            ]}]},
+            {"home": "Manchester City FC", "away": "Chelsea FC"},
+            "Manchester City", "Chelsea",
+        )
+        self.assertIsNone(normalized["players"][0]["rating"])
 
 
 class LiveStateTests(unittest.TestCase):
