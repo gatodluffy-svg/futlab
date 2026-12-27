@@ -73,3 +73,9 @@ def in_match_window(matches, now):
         if -3 * 3600 <= delta <= 600:
             return True
     return False
+
+
+def with_calendar_names(rows, match, live_home, live_away):
+    """Cópia das linhas com o nome da equipa tal como aparece no calendário."""
+    names = {live_home: match.get("home"), live_away: match.get("away")}
+    return [{**row, "team": names.get(row.get("team"), row.get("team"))} for row in rows or []]

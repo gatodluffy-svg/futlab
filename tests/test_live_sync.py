@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts.live_utils import in_match_window, mark_missing_live_matches, same_team, store_fixture_stats
+from scripts.live_utils import in_match_window, mark_missing_live_matches, same_team, store_fixture_stats, with_calendar_names
 from merge_live import merge_live_data
 from build_app_data import build_app_data
 
@@ -64,6 +64,12 @@ class LiveMatchingTests(unittest.TestCase):
                                ("Club Atlético de Madrid", "Atletico Madrid")]:
             self.assertTrue(same_team(calendar, live), (calendar, live))
         self.assertFalse(same_team("FC Porto", "Portimonense"))
+
+    def test_stats_use_calendar_names(self):
+        rows = [{"team": "Inter", "corners": 3}]
+        match = {"home": "FC Internazionale Milano", "away": "SS Lazio"}
+        self.assertEqual(with_calendar_names(rows, match, "Inter", "Lazio")[0]["team"], "FC Internazionale Milano")
+        self.assertEqual(rows[0]["team"], "Inter")
 
     def test_requests_only_around_matches(self):
         import datetime

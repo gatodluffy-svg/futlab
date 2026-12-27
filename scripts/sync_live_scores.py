@@ -2,7 +2,7 @@
 """Sync live scores from API-Sports with a persistent daily cache and quota cap."""
 import datetime, json, os, tempfile, urllib.request
 from pathlib import Path
-from live_utils import LEAGUE_IDS, in_match_window, mark_missing_live_matches, same_team, store_fixture_stats
+from live_utils import LEAGUE_IDS, in_match_window, mark_missing_live_matches, same_team, store_fixture_stats, with_calendar_names
 from api_quota import LIVE_FIXTURE_REQUESTS, LIVE_STATS_REQUESTS, MAX_DAILY_REQUESTS, REQUESTS_HEADROOM
 from urllib.parse import urlencode
 
@@ -166,12 +166,15 @@ for row in sorted(live_rows, key=stats_priority):
                 stats_cache = store_fixture_stats(cache, fixture_id, stats, NOW.isoformat())
             except Exception as exc:
                 print("Estatísticas live falharam; cache usado:", str(exc)[:140])
+        # A app procura estatísticas e eventos pelo nome do calendário, não pelo da API-Sports.
+        stats = with_calendar_names(stats, match, home.get("name"), away.get("name"))
+        match_events = with_calendar_names(events, match, home.get("name"), away.get("name"))
         match["live"] = {
             "stats": stats, "statsUpdatedAt": stats_cache.get("fetchedAt"), "fixtureId": fixture.get("id"),
             "status": status.get("short"), "statusLong": status.get("long"),
             "elapsed": status.get("elapsed"), "extra": status.get("extra"),
             "updatedAt": cache.get("liveFetchedAt") or (match.get("live") or {}).get("updatedAt"),
-            "homeScore": score.get("home"), "awayScore": score.get("away"), "events": events
+            "homeScore": score.get("home"), "awayScore": score.get("away"), "events": match_events
         }
         updated += 1
         break
