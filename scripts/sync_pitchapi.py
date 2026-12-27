@@ -419,12 +419,13 @@ for tid, obj in team_games.items():
     weighted_form_score = round(sum(v*w for v,w in weighted_form)/sum(w for _,w in weighted_form),2) if weighted_form else None
     recent_cutoff = TODAY - datetime.timedelta(days=14)
     games_last_14 = 0
-    for g in games:
-        try:
-            if g.get("date") and datetime.datetime.fromisoformat(g["date"].replace("Z","+00:00")) >= recent_cutoff:
-                games_last_14 += 1
-        except (TypeError, ValueError):
-            pass
+    for fixture in fixtures.values():
+        if str(fixture.get("status", "")).lower() != "finished":
+            continue
+        stamp = parse_dt(fixture)
+        ids = ((fixture.get("home_team") or {}).get("id"), (fixture.get("away_team") or {}).get("id"))
+        if stamp and stamp >= recent_cutoff and tid in ids:
+            games_last_14 += 1
     home_games = [g for g in games if g["home"]]
     away_games = [g for g in games if not g["home"]]
     last5 = valid[-5:]
