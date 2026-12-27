@@ -293,12 +293,6 @@ def run_once():
         entry = old_matches.get(mid)
         if not entry:
             entry = lineup_entry_from_cache(m, cache.get("updatedAt"))
-        hot = -HOT_AFTER <= start - t <= HOT_BEFORE
-        confirmed = (
-            bool(entry)
-            and bool((entry.get("home") or {}).get("confirmed"))
-            and bool((entry.get("away") or {}).get("confirmed"))
-        )
         needs_refresh = should_refresh_lineup(entry, start, t)
         if needs_refresh and not quota_paused:
             raw = api(f"/matches/{mid}/lineups")
