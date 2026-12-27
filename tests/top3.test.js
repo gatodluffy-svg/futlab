@@ -1,0 +1,20 @@
+const assert = require("node:assert/strict");
+global.window = global;
+require("../bets.js");
+
+const match = { id: "unit-1", home: "Casa Teste", away: "Fora Teste", date: "2027-01-01T20:00:00Z" };
+const input = { probs: [55, 25, 20], lh: 1.65, la: 0.9, over25: 0.48, btts: 0.42 };
+const picks = window.FutLabTop3(match, input, false);
+
+assert.equal(picks.length, 3, "TOP3 devolve exatamente três escolhas");
+assert.deepEqual(picks.map(x => x.rank), [1, 2, 3], "ordem e rank são consistentes");
+assert.equal(new Set(picks.map(x => x.market)).size, 3, "não repete mercados");
+for (const pick of picks) {
+  assert.ok(Number.isFinite(pick.prob), "probabilidade é numérica");
+  assert.ok(pick.prob >= 0 && pick.prob <= 100, "probabilidade está entre 0 e 100");
+  assert.ok(typeof pick.label === "string" && pick.label.length > 0, "mercado tem rótulo");
+  assert.ok(typeof pick.reason === "string" && pick.reason.length > 0, "mercado tem explicação");
+}
+assert.ok(picks.every((x, i) => i === 0 || picks[i - 1].prob >= x.prob), "TOP3 ordenado por probabilidade decrescente");
+assert.ok(picks.some(x => x.label.includes("Casa Teste")), "rótulos usam equipa correta");
+console.log("TOP3 MODEL TESTS: PASS");
