@@ -24,3 +24,14 @@ def mark_missing_live_matches(data, active_fixture_ids, retired_at):
         live["staleAt"] = retired_at
         retired += 1
     return retired
+
+
+
+def store_fixture_stats(cache, fixture_id, stats, fetched_at):
+    """Persist a successful fixture-statistics response and return its new record."""
+    cache.setdefault("fixtureStats", {})[str(fixture_id)] = {
+        "attemptedAt": fetched_at,
+        "fetchedAt": fetched_at,
+        "data": stats,
+    }
+    return cache["fixtureStats"][str(fixture_id)]
