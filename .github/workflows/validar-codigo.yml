@@ -23,7 +23,7 @@ jobs:
       - name: Obter código
         uses: actions/checkout@v4
       - name: Validar Python
-        run: python3 -m py_compile scripts/sync_pitchapi.py scripts/backtest_pitchapi.py
+        run: python3 -m py_compile scripts/sync_pitchapi.py scripts/sync_external_apis.py scripts/backtest_pitchapi.py
       - name: Validar JavaScript
         run: |
           node --check bets.js
