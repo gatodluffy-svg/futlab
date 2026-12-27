@@ -193,3 +193,49 @@ def normalize_fixture_details(details, match, live_home, live_away):
         "lineups": lineups,
         "players": player_ratings,
     }
+
+
+def lineup_checkpoint(start, current, checks=None):
+    """Return one of the requested pre-kickoff checkpoints, only once each."""
+    checks = checks if isinstance(checks, dict) else {}
+    delta = (start - current).total_seconds()
+    if 0 < delta <= 15 * 60 and not checks.get("15"):
+        return "15"
+    if 15 * 60 < delta <= 40 * 60 and not checks.get("40"):
+        return "40"
+    return None
+
+
+def find_calendar_fixture(match, fixtures, allowed_leagues, tolerance_seconds=20 * 60):
+    """Match one Football-Data fixture to an API-Football fixture by league, teams and kickoff."""
+    match_date = match.get("date")
+    try:
+        target = datetime.datetime.fromisoformat(str(match_date).replace("Z", "+00:00"))
+        if target.tzinfo is None:
+            target = target.replace(tzinfo=datetime.timezone.utc)
+        target = target.astimezone(datetime.timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+    candidates = []
+    for row in fixtures or []:
+        league_id = (row.get("league") or {}).get("id")
+        if league_id not in allowed_leagues:
+            continue
+        teams = row.get("teams") or {}
+        home = (teams.get("home") or {}).get("name")
+        away = (teams.get("away") or {}).get("name")
+        if not same_team(match.get("home"), home) or not same_team(match.get("away"), away):
+            continue
+        fixture = row.get("fixture") or {}
+        try:
+            kickoff = datetime.datetime.fromisoformat(str(fixture.get("date") or "").replace("Z", "+00:00"))
+            if kickoff.tzinfo is None:
+                kickoff = kickoff.replace(tzinfo=datetime.timezone.utc)
+            kickoff = kickoff.astimezone(datetime.timezone.utc)
+        except (TypeError, ValueError):
+            continue
+        diff = abs((kickoff - target).total_seconds())
+        if diff <= tolerance_seconds and fixture.get("id") is not None:
+            candidates.append((diff, row))
+    return min(candidates, key=lambda item: item[0])[1] if candidates else None
