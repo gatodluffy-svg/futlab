@@ -88,6 +88,7 @@ jobs:
                       matches.append({
                           "id": str(m["id"]), "league": league, "date": m["utcDate"],
                           "home": hn, "away": an, "matchday": m.get("matchday"),
+                          "status": m.get("status"),
                           "hg": score.get("home"), "ag": score.get("away"),
                           "hth": half.get("home"), "hta": half.get("away")
                       })
