@@ -65,7 +65,38 @@ jobs:
           seasons_loaded = []
           request_count = 0
 
+          # A época anterior está concluída: reutilizar o histórico já publicado
+          # em vez de gastar 6 pedidos Football-Data a cada execução horária.
+          previous_start = datetime.date(season - 1, 7, 1)
+          current_start = datetime.date(season, 7, 1)
+          try:
+              with open("data.json", encoding="utf-8") as existing_file:
+                  existing_data = json.load(existing_file)
+          except (OSError, ValueError):
+              existing_data = {}
+          logos.update(existing_data.get("logos") or {})
+          previous_matches = []
+          previous_counts = {}
+          for old_match in existing_data.get("matches") or []:
+              if not isinstance(old_match, dict) or old_match.get("league") not in leagues.values():
+                  continue
+              try:
+                  old_date = datetime.date.fromisoformat(str(old_match.get("date") or "")[:10])
+              except ValueError:
+                  continue
+              if previous_start <= old_date < current_start:
+                  previous_matches.append(old_match)
+                  code = old_match["league"]
+                  previous_counts[code] = previous_counts.get(code, 0) + 1
+          reuse_previous = all(previous_counts.get(code, 0) > 0 for code in leagues.values())
+          if reuse_previous:
+              matches.extend(previous_matches)
+              seasons_loaded.append(season - 1)
+              print(f"Época anterior {season - 1}: cache reutilizada, {len(previous_matches)} jogos ({previous_counts}).")
+
           for target_season in (season - 1, season):
+              if target_season == season - 1 and reuse_previous:
+                  continue
               season_matches = 0
               for code, league in leagues.items():
                   if request_count:
