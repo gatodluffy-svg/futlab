@@ -8,6 +8,8 @@ on:
       - 'scripts/api_quota.py'
       - 'merge_live.py'
       - 'scripts/backtest_pitchapi.py'
+      - 'scripts/pitchapi_utils.py'
+      - 'build_app_data.py'
   workflow_dispatch:
   schedule:
     - cron: "0 * * * *"
@@ -124,10 +126,11 @@ jobs:
           PY
       - name: Validar sintaxe dos scripts e modelos
         run: |
-          python3 -m py_compile scripts/sync_pitchapi.py scripts/sync_external_apis.py scripts/backtest_pitchapi.py scripts/backtest_historical.py
+          python3 -m py_compile scripts/sync_pitchapi.py scripts/pitchapi_utils.py scripts/sync_external_apis.py scripts/backtest_pitchapi.py scripts/backtest_historical.py build_app_data.py
           node --check bets.js
           node --check pitchapi.js
           node --check sw.js
+          node --check freshness.js
           python3 scripts/validate_frontend.py
       - name: Sincronizar xG, remates e estatísticas avançadas PitchAPI
         env:
@@ -137,6 +140,8 @@ jobs:
         env:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
         run: python3 scripts/sync_external_apis.py
+      - name: Construir snapshot compacto usado pela aplicação
+        run: python3 build_app_data.py
       - name: Avaliar baselines walk-forward (PitchAPI e histórico de resultados)
         run: |
           python3 scripts/backtest_pitchapi.py
@@ -148,6 +153,7 @@ jobs:
           cp pitchapi-leagues.json /tmp/futlab-pitchapi-leagues.json
           cp pitchapi-backtest.json /tmp/futlab-pitchapi-backtest.json
           cp pitchapi-baseline.json /tmp/futlab-pitchapi-baseline.json
+          cp pitchapi-app.json /tmp/futlab-pitchapi-app.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for attempt in 1 2 3; do
@@ -160,7 +166,8 @@ jobs:
             cp /tmp/futlab-pitchapi-leagues.json pitchapi-leagues.json
             cp /tmp/futlab-pitchapi-backtest.json pitchapi-backtest.json
             cp /tmp/futlab-pitchapi-baseline.json pitchapi-baseline.json
-            git add data.json pitchapi-leagues.json pitchapi-data.json pitchapi-backtest.json pitchapi-baseline.json
+            cp /tmp/futlab-pitchapi-app.json pitchapi-app.json
+            git add data.json pitchapi-leagues.json pitchapi-data.json pitchapi-backtest.json pitchapi-baseline.json pitchapi-app.json
             if git diff --cached --quiet; then
               echo "Os dados não mudaram; nada para publicar."
               exit 0
