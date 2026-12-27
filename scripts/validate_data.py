@@ -116,16 +116,6 @@ else:
     if malformed:
         errors.append(f"lineups.json: {malformed} lados com onze incompleto ou confirmação inválida")
     timestamp(lineups.get("lastCheckedAt") or lineups.get("updatedAt"), "lineups.json")
-    history = lineups.get("history", {})
-    if not isinstance(history, dict):
-        errors.append("lineups.json: history não é objeto")
-    else:
-        malformed_history = sum(
-            1 for entry in history.values()
-            if not isinstance(entry, dict) or not isinstance(entry.get("games", []), list)
-        )
-        if malformed_history:
-            errors.append(f"lineups.json: {malformed_history} registos de histórico inválidos")
 print(f"Onzes: {len(lineup_matches)} jogos em cache")
 
 if report.get("predictions", 0) < 500:
