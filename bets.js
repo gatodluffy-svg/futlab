@@ -102,23 +102,23 @@ function top3(match,p,remember=true){
  const candidates=[],add=(market,label,prob,reason)=>{if(Number.isFinite(prob))candidates.push({market,label,prob:clamp(prob,0,100),reason});};
  const pick=probs.indexOf(Math.max(...probs));
  add("Resultado",pick===0?"Vitória de "+home:pick===2?"Vitória de "+away:"Empate",probs[pick],
-  context+"Resultado mais provável no modelo. Golos esperados: "+lh.toFixed(2)+" para "+home+" e "+la.toFixed(2)+" para "+away+". "+formContext);
+  "Resultado com maior probabilidade segundo o modelo.");
  const doubles=[
-  {label:home+" ou empate",prob:probs[0]+probs[1],reason:"Abrange a vitória de "+home+" ou o empate. "+formContext},
-  {label:"Empate ou "+away,prob:probs[1]+probs[2],reason:"Abrange o empate ou a vitória de "+away+". "+formContext},
-  {label:home+" ou "+away,prob:probs[0]+probs[2],reason:"Abrange qualquer vencedor e exclui apenas o empate."}
+  {label:home+" ou empate",prob:probs[0]+probs[1],reason:"Cobre a vitória de "+home+" ou o empate."},
+  {label:"Empate ou "+away,prob:probs[1]+probs[2],reason:"Cobre o empate ou a vitória de "+away+"."},
+  {label:home+" ou "+away,prob:probs[0]+probs[2],reason:"Cobre qualquer vencedor; exclui apenas o empate."}
  ].sort((x,y)=>y.prob-x.prob);
  add("Dupla hipótese",doubles[0].label,doubles[0].prob,doubles[0].reason);
  const over=model?model.over:(Number(p.over25)||0),yes=model?model.btts:(Number(p.btts)||0);
  if(Number.isFinite(over)){
   const pct=over*100,total=lh+la;
   add("Golos",pct>=50?"Mais de 2,5 golos":"Menos de 2,5 golos",Math.max(pct,100-pct),
-   "Projeção de "+total.toFixed(2)+" golos no total; estimativa combinada com xG recente quando disponível. "+(model?formContext:"Sem amostra xG suficiente para ajustar este mercado."));
+   "Estimativa do total de golos do jogo.");
  }
  if(Number.isFinite(yes)){
   const pct=yes*100;
   add("Ambas marcam",pct>=50?"Ambas marcam":"Não marcam ambas",Math.max(pct,100-pct),
-   "Estimativa de ambas marcarem: "+(yes*100).toFixed(1)+"%. "+(model?formContext:"Sem amostra xG suficiente para ajustar este mercado."));
+   "Probabilidade estimada de ambas as equipas marcarem.");
  }
  // Mercados de golos por equipa: 1+ golo no jogo, 2+ golos e golo na 1.ª parte.
  // A estimativa da 1.ª parte usa uma repartição temporal média (44% dos golos esperados);
@@ -129,11 +129,11 @@ function top3(match,p,remember=true){
   const firstLambda=model?model.firstHalfLH:lh*.44;
   const homeFirst=(1-Math.exp(-firstLambda))*100;
   add("Golos casa · 1+",home+" marca pelo menos 1 golo",homeOne,
-   "Probabilidade estimada de "+home+" marcar no jogo: "+homeOne.toFixed(1)+"%. Golos esperados da equipa: "+lh.toFixed(2)+". "+(model?formContext:"Estimativa do modelo principal; sem amostra xG suficiente."));
+   "Probabilidade estimada de "+home+" marcar pelo menos um golo.");
   add("Golos casa · 2+",home+" marca 2 ou mais golos",homeTwo,
-   "Probabilidade estimada de "+home+" marcar pelo menos 2 golos: "+homeTwo.toFixed(1)+"%, com "+lh.toFixed(2)+" golos esperados. "+(model?formContext:"Estimativa do modelo principal."));
+   "Probabilidade estimada de "+home+" marcar dois ou mais golos.");
   add("Golo casa 1.ª parte",home+" marca na 1.ª parte",homeFirst,
-   "Estimativa de "+home+" marcar antes do intervalo: "+homeFirst.toFixed(1)+"%. "+(model?model.firstHalfSource:"Usa cerca de 44% dos golos esperados do jogo como aproximação temporal; não é uma estatística específica da 1.ª parte."));
+   "Probabilidade estimada de "+home+" marcar antes do intervalo.");
  }
  if(Number.isFinite(la)&&la>0){
   const awayOne=(1-Math.exp(-la))*100;
@@ -141,11 +141,11 @@ function top3(match,p,remember=true){
   const firstLambda=model?model.firstHalfLA:la*.44;
   const awayFirst=(1-Math.exp(-firstLambda))*100;
   add("Golos fora · 1+",away+" marca pelo menos 1 golo",awayOne,
-   "Probabilidade estimada de "+away+" marcar no jogo: "+awayOne.toFixed(1)+"%. Golos esperados da equipa: "+la.toFixed(2)+". "+(model?formContext:"Estimativa do modelo principal; sem amostra xG suficiente."));
+   "Probabilidade estimada de "+away+" marcar pelo menos um golo.");
   add("Golos fora · 2+",away+" marca 2 ou mais golos",awayTwo,
-   "Probabilidade estimada de "+away+" marcar pelo menos 2 golos: "+awayTwo.toFixed(1)+"%, com "+la.toFixed(2)+" golos esperados. "+(model?formContext:"Estimativa do modelo principal."));
+   "Probabilidade estimada de "+away+" marcar dois ou mais golos.");
   add("Golo fora 1.ª parte",away+" marca na 1.ª parte",awayFirst,
-   "Estimativa de "+away+" marcar antes do intervalo: "+awayFirst.toFixed(1)+"%. "+(model?model.firstHalfSource:"Usa cerca de 44% dos golos esperados do jogo como aproximação temporal; não é uma estatística específica da 1.ª parte."));
+   "Probabilidade estimada de "+away+" marcar antes do intervalo.");
  }
  const seen=new Set();
  return candidates.sort((x,y)=>y.prob-x.prob).filter(x=>{if(seen.has(x.market))return false;seen.add(x.market);return true;})
