@@ -47,6 +47,28 @@ function statsModel(match,p){
  const awayShotQuality=clamp(1+.06*((ratio(a.xgotFor,a.xgFor)-1)+(ratio(h.xgotAgainst,h.xgAgainst)-1))/2,.96,1.04);
  let rawH=clamp((hAttack+aDef)/2*homeShotQuality,.15,4.2);
  let rawA=clamp((aAttack+hDef)/2*awayShotQuality,.15,4.2);
+ // Forma de golos recentes complementa xG, mas só com pelo menos cinco jogos e peso baixo.
+ if((h.matches||0)>=5&&(a.matches||0)>=5&&finite(h.goalsForRecent)&&finite(a.goalsAgainstRecent)&&finite(a.goalsForRecent)&&finite(h.goalsAgainstRecent)){
+  const goalHome=(h.goalsForRecent+a.goalsAgainstRecent)/2;
+  const goalAway=(a.goalsForRecent+h.goalsAgainstRecent)/2;
+  rawH=clamp(rawH*.92+goalHome*.08,.15,4.2);
+  rawA=clamp(rawA*.92+goalAway*.08,.15,4.2);
+ }
+ // Bolas paradas: combina produção própria com xG concedido pelo adversário.
+ if(finite(h.xgSetPlay)&&finite(a.xgAgainstSetPlay)&&finite(a.xgSetPlay)&&finite(h.xgAgainstSetPlay)){
+  const setHome=(h.xgSetPlay+a.xgAgainstSetPlay)/2;
+  const setAway=(a.xgSetPlay+h.xgAgainstSetPlay)/2;
+  rawH=clamp(rawH*.92+setHome*.08,.15,4.2);
+  rawA=clamp(rawA*.92+setAway*.08,.15,4.2);
+ }
+ // xT e xAG medem progressão e criação de oportunidades; correção pequena e limitada.
+ const threat=t=>finite(t.xtTotal)&&finite(t.xag)?(.6*t.xtTotal+.4*t.xag):finite(t.xtTotal)?t.xtTotal:finite(t.xag)?t.xag:null;
+ const ht=threat(h),at=threat(a);
+ if(finite(ht)&&finite(at)){
+  const threatShift=clamp((ht-at)*.012,-.02,.02);
+  rawH=clamp(rawH*(1+threatShift),.15,4.2);
+  rawA=clamp(rawA*(1-threatShift),.15,4.2);
+ }
  // Elo calculado dentro da mesma competição: pequena correção por força dos adversários.
  const eloDiff=finite(h.elo)&&finite(a.elo)?h.elo-a.elo:0;
  const eloShift=clamp(eloDiff/400*.08,-.08,.08);
