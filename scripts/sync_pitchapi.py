@@ -269,6 +269,14 @@ for rec in records.values():
                         except (TypeError, ValueError):
                             return None
         return None
+    all_stats = {
+        home["id"]: {"xg":metric("All","expected_goals","home"),
+                     "xgot":metric("All","expected_goals_on_target","home"),
+                     "shots":metric("All","total_shots","home")},
+        away["id"]: {"xg":metric("All","expected_goals","away"),
+                     "xgot":metric("All","expected_goals_on_target","away"),
+                     "shots":metric("All","total_shots","away")}
+    }
     first_half = {
         home["id"]: {"xg":metric("FirstHalf","expected_goals","home"),
                      "xgot":metric("FirstHalf","expected_goals_on_target","home"),
@@ -284,12 +292,12 @@ for rec in records.values():
         v, o = sums[team["id"]], sums[opp["id"]]
         team_games.setdefault(team["id"], {"name":team.get("name"),"games":[]})["games"].append({
             "date":stamp, "home":is_home, "goalsFor":gf, "goalsAgainst":ga,
-            "xgFor":v["xg"] if v["xg_n"] else None,
-            "xgAgainst":o["xg"] if o["xg_n"] else None,
-            "shotsFor":v["shots"] if has_shot_feed else None,
-            "shotsAgainst":o["shots"] if has_shot_feed else None,
-            "xgotFor":v["xgot"] if v["xgot_n"] else None,
-            "xgotAgainst":o["xgot"] if o["xgot_n"] else None,
+            "xgFor":v["xg"] if v["xg_n"] else all_stats[team["id"]]["xg"],
+            "xgAgainst":o["xg"] if o["xg_n"] else all_stats[opp["id"]]["xg"],
+            "shotsFor":v["shots"] if has_shot_feed else all_stats[team["id"]]["shots"],
+            "shotsAgainst":o["shots"] if has_shot_feed else all_stats[opp["id"]]["shots"],
+            "xgotFor":v["xgot"] if v["xgot_n"] else all_stats[team["id"]]["xgot"],
+            "xgotAgainst":o["xgot"] if o["xgot_n"] else all_stats[opp["id"]]["xgot"],
             "xgFirstHalfFor":first_half[team["id"]]["xg"],
             "xgFirstHalfAgainst":first_half[opp["id"]]["xg"],
             "xgotFirstHalfFor":first_half[team["id"]]["xgot"],
