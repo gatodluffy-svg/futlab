@@ -142,8 +142,8 @@ finished.sort(reverse=True, key=lambda x:x[0])
 upcoming.sort(key=lambda x:x[0])
 
 # Persist the canonical competition/team/date fields for every upcoming match.
-# The external providers use these fields to reconcile fixtures across APIs;
-# optional context and lineup request limits must not decide whether a match maps.
+# Keep canonical competition/team/date fields available to the app snapshot;
+# optional context and lineup request limits must not decide match identification.
 for _, fixture in upcoming:
     mid = fixture["id"]
     record = records.setdefault(mid, {})
