@@ -61,14 +61,9 @@ def parse_dt(value):
     except (TypeError, ValueError):
         return None
 
-def get_json(url, headers=None, timeout=25, proxy=None):
+def get_json(url, headers=None, timeout=25):
     req = urllib.request.Request(url, headers=headers or {"User-Agent": "FutLab/1.0"})
-    if proxy:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({"https":proxy}))
-        response = opener.open(req, timeout=timeout)
-    else:
-        response = urllib.request.urlopen(req, timeout=timeout)
-    with response:
+    with urllib.request.urlopen(req, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
 
 def api_football(endpoint, params):
