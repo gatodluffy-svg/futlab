@@ -1,5 +1,5 @@
 import json, math
-from scripts.pitchapi_utils import parse_metric_number
+from pitchapi_utils import parse_metric_number
 from pathlib import Path
 
 SOURCE = Path("pitchapi-data.json")
