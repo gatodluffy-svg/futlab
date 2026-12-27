@@ -92,7 +92,7 @@ records = cache["matches"]
 cache.pop("playerProfiles", None)
 OBSOLETE_DETAIL_KEYS = (
     "match", "events", "players", "advancedPlayers", "playerHalves",
-    "momentum", "heatmaps", "passNetwork", "passNetworkFull", "lineups"
+    "momentum", "heatmaps", "passNetwork", "passNetworkFull"
 )
 for cached_match in records.values():
     if not isinstance(cached_match, dict):
@@ -101,7 +101,7 @@ for cached_match in records.values():
     if isinstance(details, dict):
         for key in OBSOLETE_DETAIL_KEYS:
             details.pop(key, None)
-    for key in ("playerDetailsFetchedAt", "playerDetailsVersion", "playerDetailsRetry", "lineupFetched"):
+    for key in ("playerDetailsFetchedAt", "playerDetailsVersion", "playerDetailsRetry"):
         cached_match.pop(key, None)
 
 def complete_cache():
