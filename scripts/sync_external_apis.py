@@ -11,6 +11,7 @@ NOW = datetime.datetime.now(datetime.timezone.utc)
 TODAY = NOW.date()
 LOOKAHEAD_DAYS = 7
 MAX_ODDS_AND_PREDICTIONS = 30
+API_FOOTBALL_DELAY = 6.2  # Free tier: 10 requests/minute.
 LEAGUES = {
     "Premier League": (39, "GB"),
     "La Liga": (140, "ES"),
@@ -74,6 +75,7 @@ def api_football(endpoint, params):
     for attempt in range(3):
         try:
             payload = get_json(url, headers=headers)
+            time.sleep(API_FOOTBALL_DELAY)
             if payload.get("errors"):
                 print("API-Football devolveu erros em", endpoint, ":", str(payload["errors"])[:240])
                 return None
@@ -158,10 +160,16 @@ if blocked_until and NOW < blocked_until:
 fixture_cache_date = api_cache.get("fixturesFetchedDate")
 if fixture_cache_date != TODAY.isoformat():
     ext_fixtures = []
+    coverage_by_league = {}
     season = TODAY.year if TODAY.month >= 7 else TODAY.year - 1
     date_from = TODAY.isoformat()
     date_to = (TODAY + datetime.timedelta(days=LOOKAHEAD_DAYS)).isoformat()
     for league_name, (league_id, country_code) in LEAGUES.items():
+        league_rows = api_football("leagues", {"id":league_id,"season":season})
+        if league_rows:
+            seasons = league_rows[0].get("seasons") or []
+            season_row = next((x for x in seasons if x.get("year")==season), {})
+            coverage_by_league[str(league_id)] = season_row.get("coverage") or {}
         rows = api_football("fixtures", {
             "league": league_id, "season": season, "from": date_from, "to": date_to, "timezone": "UTC"
         })
@@ -172,6 +180,7 @@ if fixture_cache_date != TODAY.isoformat():
         time.sleep(0.15)
     if ext_fixtures:
         api_cache["fixtures"] = ext_fixtures
+        api_cache["coverage"] = coverage_by_league
         api_cache["fixturesFetchedDate"] = TODAY.isoformat()
 else:
     ext_fixtures = api_cache.get("fixtures") or []
@@ -207,19 +216,27 @@ injuries_fetched = api_cache.get("injuriesFetchedAt")
 refresh_injuries = True
 if injuries_fetched:
     last = parse_dt(injuries_fetched)
-    refresh_injuries = not last or (NOW-last).total_seconds() >= 12*3600
+    refresh_injuries = not last or (NOW-last).total_seconds() >= 24*3600
 if refresh_injuries and mapped:
-    ids = [str((ext.get("fixture") or {}).get("id")) for ext in mapped.values() if (ext.get("fixture") or {}).get("id")]
-    injury_map = {}
-    for start in range(0, len(ids), 20):
-        rows = api_football("injuries", {"ids": "-".join(ids[start:start+20])})
-        if rows is None:
+    ids_by_league = {}
+    for mid, ext in mapped.items():
+        league_id = str((ext.get("league") or {}).get("id") or "")
+        if not (api_cache.get("coverage",{}).get(league_id,{}) or {}).get("injuries",False):
             continue
-        for row in rows:
-            fixture_id = str((row.get("fixture") or {}).get("id") or "")
-            if fixture_id:
-                injury_map.setdefault(fixture_id, []).append(row)
-        time.sleep(0.15)
+        fixture_id = str((ext.get("fixture") or {}).get("id") or "")
+        if fixture_id:
+            ids_by_league.setdefault(league_id,[]).append(fixture_id)
+    injury_map = {}
+    for ids in ids_by_league.values():
+        for start in range(0, len(ids), 20):
+            rows = api_football("injuries", {"ids": "-".join(ids[start:start+20])})
+            if rows is None:
+                continue
+            for row in rows:
+                fixture_id = str((row.get("fixture") or {}).get("id") or "")
+                if fixture_id:
+                    injury_map.setdefault(fixture_id, []).append(row)
+            time.sleep(0.15)
     api_cache["injuriesByFixture"] = injury_map
     api_cache["injuriesFetchedAt"] = NOW.isoformat()
 
@@ -243,8 +260,13 @@ for dt, mid, match in upcoming:
     external["injuriesFetchedAt"] = api_cache.get("injuriesFetchedAt")
 
     mapped_order = [candidate_id for _,candidate_id,_ in upcoming if mapped.get(candidate_id)]
-    if len(mapped_order) <= MAX_ODDS_AND_PREDICTIONS or mid in mapped_order[:MAX_ODDS_AND_PREDICTIONS]:
-        for field, endpoint in (("odds","odds"),("prediction","predictions")):
+    league_id = str((ext.get("league") or {}).get("id") or "")
+    coverage = api_cache.get("coverage",{}).get(league_id,{}) or {}
+    if (len(mapped_order) <= MAX_ODDS_AND_PREDICTIONS or mid in mapped_order[:MAX_ODDS_AND_PREDICTIONS]):
+        for field, endpoint, coverage_key in (("odds","odds","odds"),("prediction","predictions","predictions")):
+            if not coverage.get(coverage_key,False):
+                external[field+"Unavailable"] = "sem cobertura declarada para esta liga/época"
+                continue
             fetched = external.get(field + "FetchedAt")
             last = parse_dt(fetched) if fetched else None
             retry_after = parse_dt(external.get(field + "RetryAfter"))
@@ -321,6 +343,7 @@ print(json.dumps({
     "apiFootballFixtures":len(ext_fixtures),
     "mappedUpcoming":len(mapped),
     "injuriesFixtures":len(api_cache.get("injuriesByFixture") or {}),
+    "coverageLeagues":len(api_cache.get("coverage") or {}),
     "weatherPlaces":len(weather_cache.get("places") or {}),
     "oddsAndPredictionsLimit":MAX_ODDS_AND_PREDICTIONS
 }, ensure_ascii=False))
