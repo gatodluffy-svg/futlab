@@ -3,7 +3,7 @@
 import datetime, json, os, re, tempfile, unicodedata, urllib.request
 from pathlib import Path
 from live_utils import mark_missing_live_matches, store_fixture_stats
-from api_quota import LIVE_FIXTURE_REQUESTS, LIVE_STATS_REQUESTS, MAX_DAILY_REQUESTS
+from api_quota import LIVE_FIXTURE_REQUESTS, LIVE_STATS_REQUESTS, MAX_DAILY_REQUESTS, REQUESTS_HEADROOM
 from urllib.parse import urlencode
 
 KEY = os.environ.get("APIFOOTBALL_KEY", "").strip()
@@ -197,5 +197,5 @@ print(json.dumps({
     "liveFixturesReturned": len(live_rows), "matchesUpdated": updated, "matchesRetired": retired,
     "liveRequestsToday": cache.get("liveCalls"), "statsRequestsToday": cache.get("statsCalls"),
     "liveDailyCap": LIVE_DAILY_LIMIT, "statsDailyCap": STATS_DAILY_LIMIT,
-    "combinedApiSportsDailyBudget": f"{MAX_DAILY_REQUESTS} (48 live + 18 stats + 29 external)"
+    "combinedApiSportsDailyBudget": f"{MAX_DAILY_REQUESTS} (48 live + 18 stats; {REQUESTS_HEADROOM} de margem)"
 }, ensure_ascii=False))
