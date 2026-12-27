@@ -74,7 +74,9 @@ const norm=s=>{
           const strength=document.createElement("small");
           strength.textContent="Elo "+fmt(t.elo)+" · força média dos adversários "+fmt(t.opponentStrength);
           const first=document.createElement("small");
-          first.textContent="1.ª parte: xG "+fmt(t.xgFirstHalfFor)+" / xGA "+fmt(t.xgFirstHalfAgainst)+" ("+(t.firstHalfMatches||0)+" jogos com dados)";
+          first.textContent="1.ª parte: xG "+fmt(t.xgFirstHalfFor)+" / xGA "+fmt(t.xgFirstHalfAgainst)+" ("+(t.firstHalfMatches||0)+" jogos) · 2.ª parte: xG "+fmt(t.xgSecondHalfFor)+" / xGA "+fmt(t.xgSecondHalfAgainst)+" ("+(t.secondHalfMatches||0)+" jogos).";
+          const momentum=document.createElement("small");
+          momentum.textContent="Controlo histórico do momentum (pressão acumulada): "+fmt(t.momentumControlPct)+"% da equipa em casa / "+fmt(100-t.momentumControlPct)+"% visitante · amostra "+(t.momentumMatches||0)+" jogos. Indicador descritivo, não previsão.";
           const rest=document.createElement("small");
           const restDays=fixture?daysBetween(fixture.time_utc,t.lastPlayed):null;
           rest.textContent=restDays===null?"Descanso: indisponível":"Descanso observado: "+restDays.toFixed(1)+" dias · jogos nos últimos 14 dias: "+(t.gamesLast14Days??"—");
@@ -99,7 +101,7 @@ const norm=s=>{
           defensive.textContent="Duelos e defesa: "+fmt(t.duelsWon)+" duelos ganhos/jogo · "+fmt(t.groundDuelsWon)+" duelos no solo · "+fmt(t.aerialsWon)+" aéreos ganhos · "+fmt(t.tackles)+" desarmes · "+fmt(t.interceptions)+" interceções · "+fmt(t.clearances)+" alívios · "+fmt(t.blocks)+" bloqueios · "+fmt(t.fouls)+" faltas · "+fmt(t.yellowCards)+" amarelos.";
           const shotRow=document.createElement("small");
           shotRow.textContent="Perfil de remate (amostra de "+(t.shotProfileMatches||0)+" jogos): "+fmt(t.shotsInsideBoxPct)+"% dentro da área · "+fmt(t.setPieceShotPct)+"% de bola parada · "+fmt(t.fastBreakShotPct)+"% em transição rápida · "+fmt(t.headerShotPct)+"% de cabeça · pé direito "+fmt(t.rightFootShotPct)+"% · pé esquerdo "+fmt(t.leftFootShotPct)+"%.";
-          item.append(p,q,r,venue,strength,first,rest,territory,passing,efficiency,setplay,style,impact,physical,chance,defensive,shotRow);
+          item.append(p,q,r,venue,strength,first,momentum,rest,territory,passing,efficiency,setplay,style,impact,physical,chance,defensive,shotRow);
         } else {
           const p=document.createElement("small"); p.textContent="Sem amostra avançada disponível";
           item.appendChild(p);
@@ -153,7 +155,7 @@ const norm=s=>{
         };
         const has=(v)=>v!==null&&v!==undefined&&Number.isFinite(Number(v));
         const teamCoverage=t=>{
-          if(!t)return {coverage:0,robustness:0,available:0,total:26,xg:0};
+          if(!t)return {coverage:0,robustness:0,available:0,total:28,xg:0};
           const checks=[
             (t.matches||0)>=3,
             has(t.goalsFor)&&has(t.goalsAgainst),
@@ -180,7 +182,9 @@ const norm=s=>{
             has(t.npxgForRecent)&&has(t.npxgAgainstRecent),
             has(t.progressivePassDistance)&&has(t.passes),
             (t.passNetworkMatches||0)>=2&&has(t.passNetworkCentralization),
-            (t.heatmapMatches||0)>=2&&has(t.heatmapAttackingThirdPct)
+            (t.heatmapMatches||0)>=2&&has(t.heatmapAttackingThirdPct),
+            (t.secondHalfMatches||0)>=3&&has(t.xgSecondHalfFor)&&has(t.xgSecondHalfAgainst),
+            (t.momentumMatches||0)>=2&&has(t.momentumControlPct)
           ];
           const available=checks.filter(Boolean).length;
           const coverage=available/checks.length*100;
@@ -209,8 +213,10 @@ const norm=s=>{
             5*(has(t.npxgForRecent)&&has(t.npxgAgainstRecent)?1:0)+
             5*(has(t.progressivePassDistance)&&has(t.passes)?1:0)+
             5*((t.passNetworkMatches||0)>=2&&has(t.passNetworkCentralization)?1:0)+
-            5*((t.heatmapMatches||0)>=2&&has(t.heatmapAttackingThirdPct)?1:0);
-          const robustness=robustnessRaw/185*100;
+            5*((t.heatmapMatches||0)>=2&&has(t.heatmapAttackingThirdPct)?1:0)+
+            5*((t.secondHalfMatches||0)>=3&&has(t.xgSecondHalfFor)&&has(t.xgSecondHalfAgainst)?1:0)+
+            5*((t.momentumMatches||0)>=2&&has(t.momentumControlPct)?1:0);
+          const robustness=robustnessRaw/195*100;
           return {coverage,robustness,available,total:checks.length,xg:t.xgMatches||0};
         };
         const hc=teamCoverage(a),ac=teamCoverage(b);
