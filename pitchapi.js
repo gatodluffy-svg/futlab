@@ -35,7 +35,6 @@ const norm=s=>{
     return starters.length+" titulares, "+withData.length+" com dados individuais recentes; suplentes com histórico "+benchWithData+"/"+subs.length+". Principais contribuintes: "+impact+".";
   };
   function render(){
-    const backtest=window.FutLabBacktest||null;
     document.querySelectorAll(".card.match.show-bets").forEach(card=>{
       if(card.querySelector(".pitch-xg-panel")) return;
       const lines=[...card.querySelectorAll(".team-line")];
@@ -233,7 +232,7 @@ const norm=s=>{
       panel.appendChild(disclaimer);
       const checklist=document.createElement("small");
       checklist.className="pitch-xg-note";
-      checklist.textContent="Entram atualmente nas probabilidades TOP 3: xG/xGA e npxG, xGOT, forma e golos recentes, divisão casa/fora, Elo, xT/xAG, xG de bolas paradas, percentagem de defesas validada, posse/controlo territorial e descanso. A primeira parte usa xG específico quando há amostra. Dados contextuais disponíveis (não alteram ainda as probabilidades): H2H, classificação, momentum, heatmaps, rede de passes, carga física, duelos/cartões, estilo tático, forma individual e árbitro. Alinhamentos só são confirmados quando a API o indica. A confiança avalia a robustez dos inputs do modelo; a cobertura inclui também indicadores contextuais. O backtest ainda não valida o TOP 3 completo.";
+      checklist.textContent="Entram atualmente nas probabilidades TOP 3: xG/xGA e npxG, xGOT, forma e golos recentes, divisão casa/fora, Elo, xT/xAG, xG de bolas paradas, percentagem de defesas validada, posse/controlo territorial e descanso. A primeira parte usa xG específico quando há amostra. Dados contextuais disponíveis (não alteram ainda as probabilidades): classificação, momentum, heatmaps, rede de passes, carga física, duelos/cartões, estilo tático e forma individual. Alinhamentos só são confirmados quando a API o indica. A confiança avalia a robustez dos inputs do modelo; a cobertura inclui também indicadores contextuais. O backtest ainda não valida o TOP 3 completo.";
       panel.appendChild(checklist);
       if(backtest){
         const bt=document.createElement("small");
@@ -253,12 +252,12 @@ const norm=s=>{
         bt.textContent="Baseline xG com métricas PitchAPI: "+pitchBaseline.predictions+" previsões · Brier 1X2 "+fmt(pitchBaseline.brier1x2)+" · Log Loss 1X2 "+fmt(pitchBaseline.logLoss1x2)+". Modelo de referência separado do histórico de resultados e do TOP 3 live.";
         panel.appendChild(bt);
       }
-      // Contexto de competição e H2H, recolhido por jogo e sem inferir motivação.
+      // Classificação calculada localmente a partir dos resultados disponíveis.
       const context=fixture?.context||{};
       const extra=document.createElement("details");
       extra.className="pitch-context";
       const summaryEl=document.createElement("summary");
-      summaryEl.textContent="Contexto do jogo · classificação, H2H e arbitragem";
+      summaryEl.textContent="Classificação da competição";
       extra.appendChild(summaryEl);
       const contextBody=document.createElement("div");
       contextBody.className="pitch-context-body";
@@ -271,51 +270,8 @@ const norm=s=>{
       }else{
         const row=document.createElement("small");row.textContent="Classificação: indisponível para este jogo.";contextBody.appendChild(row);
       }
-      const meta=context.summary||{};
-      const objectName=v=>typeof v==="string"?v:(v&&typeof v==="object"?(v.name||v.short_name||v.title||""):"");
-      const referee=objectName(meta.referee);
-      const venueRow=document.createElement("small");
-      venueRow.textContent="Árbitro: "+(referee||"não indicado pela API")+".";
-      contextBody.appendChild(venueRow);
-      const profile=context.refereeProfile;
-      const profileRow=document.createElement("small");
-      profileRow.textContent=profile
-        ?"Perfil do árbitro ("+(profile.matches<5?"amostra pequena de ":"amostra de ")+profile.matches+" jogos): "+profile.avgYellowCards+" amarelos/jogo · "+profile.avgRedCards+" vermelhos/jogo · "+profile.penaltiesPerMatch+" penáltis/jogo."
-        :"Perfil disciplinar do árbitro: sem amostra histórica suficiente/disponível.";
-      contextBody.appendChild(profileRow);
-      const h2h=context.h2h||{};
-      let h2hRows=[];
-      if(Array.isArray(h2h))h2hRows=h2h;
-      else if(Array.isArray(h2h.recent_matches))h2hRows=h2h.recent_matches;
-      else for(const key of ["matches","history","meetings","results","head_to_head","h2h"]){
-        if(Array.isArray(h2h[key])){h2hRows=h2h[key];break;}
-      }
-      const cutoff=Date.now()-3*365.25*24*60*60*1000;
-      const played=h2hRows.filter(x=>{
-        if(!x||x.finished===false||x.score_home===null||x.score_home===undefined||x.score_away===null||x.score_away===undefined)return false;
-        const stamp=Date.parse(x.date||x.time_utc||"");
-        return Number.isFinite(stamp)&&stamp>=cutoff;
-      }).slice(0,5);
-      if(played.length){
-        const hrow=document.createElement("small");
-        hrow.textContent="H2H nos últimos 3 anos ("+(h2h.total_matches??played.length)+" confrontos no histórico; "+(h2h.home_wins??"—")+" vitórias casa, "+(h2h.draws??"—")+" empates, "+(h2h.away_wins??"—")+" vitórias fora): "+played.map(x=>{
-          const hn=objectName(x.home_team)||objectName(x.home)||x.home_name||"Casa";
-          const an=objectName(x.away_team)||objectName(x.away)||x.away_name||"Fora";
-          const date=x.date||x.time_utc||"";
-          return (date?String(date).slice(0,10)+" · ":"")+hn+" "+x.score_home+"–"+x.score_away+" "+an;
-        }).join(" | ")+".";
-        contextBody.appendChild(hrow);
-      }else{
-        const hrow=document.createElement("small");
-        hrow.textContent=h2h&&Number(h2h.total_matches)>0
-          ?"H2H histórico: "+h2h.total_matches+" jogos · "+(h2h.home_wins??"—")+" vitórias casa · "+(h2h.draws??"—")+" empates · "+(h2h.away_wins??"—")+" vitórias fora; sem resultados recentes dentro dos últimos 3 anos."
-          :h2h&&Number(h2h.total_matches)===0
-          ?"H2H: a PitchAPI não encontrou confrontos anteriores entre estas equipas."
-          :"H2H: histórico recente não disponível na resposta da API.";
-        contextBody.appendChild(hrow);
-      }
       const limitations=document.createElement("small");
-      limitations.textContent="A análise não dispõe de dados fiáveis sobre estado real do relvado, dimensões, lotação, minutos acumulados de todos os jogadores, profundidade qualitativa do banco, regressos não comunicados, viagens efetivas, ambiente interno ou motivação subjetiva. A forma individual só é apresentada quando existem estatísticas de jogadores e alinhamento disponível. O perfil do árbitro é calculado apenas nos jogos com eventos e amostra identificada; não é uma previsão disciplinar.";
+      limitations.textContent="A análise não dispõe de dados fiáveis sobre estado real do relvado, dimensões, lotação, minutos acumulados de todos os jogadores, profundidade qualitativa do banco, regressos não comunicados, viagens efetivas, ambiente interno ou motivação subjetiva. A forma individual só é apresentada quando existem estatísticas de jogadores e alinhamento disponível.";
       contextBody.appendChild(limitations);
       extra.appendChild(contextBody);
       panel.appendChild(extra);
