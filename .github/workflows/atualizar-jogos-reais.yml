@@ -95,8 +95,12 @@ jobs:
           print(f"Guardados {len(matches)} jogos de {seasons_loaded} e {len(logos)} emblemas.")
           print("Jogos da época atual por liga:", current_counts)
           PY
-      - name: Guardar data.json
+      - name: Guardar data.json sem perder alterações recentes na main
         run: |
+          cp data.json /tmp/futlab-data.json
+          git fetch origin main
+          git reset --hard origin/main
+          cp /tmp/futlab-data.json data.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data.json
