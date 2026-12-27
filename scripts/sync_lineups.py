@@ -14,7 +14,7 @@ HOT_BEFORE = dt.timedelta(hours=4)
 HOT_AFTER = dt.timedelta(minutes=20)
 SOON = dt.timedelta(hours=36)    # onzes previstos, atualizados com menos frequência
 SHOW_AFTER = dt.timedelta(hours=4)
-MAX_SECONDS = 5 * 3600
+MAX_SECONDS = 2 * 3600 + 50 * 60
 
 now = lambda: dt.datetime.now(dt.timezone.utc)
 
