@@ -4,7 +4,21 @@ from datetime import datetime, timedelta, timezone
 from scripts.sync_lineups import (
     lineup_refresh_interval,
     should_refresh_lineup,
+    validate_pitchapi_cache,
 )
+
+
+class PitchApiCacheValidationTests(unittest.TestCase):
+    def test_core_cache_does_not_require_player_profiles(self):
+        cache = {
+            "matches": {str(i): {} for i in range(500)},
+            "teams": {str(i): {} for i in range(100)},
+        }
+        self.assertIs(validate_pitchapi_cache(cache), cache)
+
+    def test_incomplete_core_cache_is_rejected(self):
+        with self.assertRaises(RuntimeError):
+            validate_pitchapi_cache({"matches": {}, "teams": {}})
 
 
 class LineupRefreshRateLimitTests(unittest.TestCase):
