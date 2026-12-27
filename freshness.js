@@ -127,7 +127,6 @@
         staleLineupEntries,
         historyTeams: Object.keys(history).length,
         teams: teamCount,
-        profiles: profileCount,
         pitchMatches,
         pitchQuotaPaused
       }
