@@ -120,7 +120,7 @@ const norm=s=>{
           return {label:"Muito boa",color:"#247747"};
         };
         const has=(v)=>v!==null&&v!==undefined&&Number.isFinite(Number(v));
-        const teamCoverage=(t,lineup,teamId)=>{
+        const teamCoverage=t=>{
           if(!t)return {coverage:0,robustness:0,available:0,total:25,xg:0};
           const checks=[
             (t.matches||0)>=3,
@@ -169,7 +169,7 @@ const norm=s=>{
           const robustness=robustnessRaw/130*100;
           return {coverage,robustness,available,total:checks.length,xg:t.xgMatches||0};
         };
-        const hc=teamCoverage(a,lineups?.home,fixture?.home_team?.id),ac=teamCoverage(b,lineups?.away,fixture?.away_team?.id);
+        const hc=teamCoverage(a),ac=teamCoverage(b);
         const coverage=(hc.coverage+ac.coverage)/2;
         const robustness=(hc.robustness+ac.robustness)/2;
         const covLevel=level(coverage),robLevel=level(robustness);
@@ -244,7 +244,7 @@ const norm=s=>{
         const row=document.createElement("small");row.textContent="Classificação: indisponível para este jogo.";contextBody.appendChild(row);
       }
       const limitations=document.createElement("small");
-      limitations.textContent="A análise não dispõe de dados fiáveis sobre estado real do relvado, dimensões, lotação, minutos acumulados de todos os jogadores, profundidade qualitativa do banco, regressos não comunicados, viagens efetivas, ambiente interno ou motivação subjetiva. Os onzes são apresentados separadamente e só são identificados como confirmados quando a API o indica.";
+      limitations.textContent="A análise não dispõe de dados fiáveis sobre estado real do relvado, dimensões, lotação, profundidade qualitativa do banco, regressos não comunicados, viagens efetivas, ambiente interno ou motivação subjetiva. Os onzes são apresentados separadamente e só são identificados como confirmados quando a API o indica.";
       contextBody.appendChild(limitations);
       extra.appendChild(contextBody);
       panel.appendChild(extra);
