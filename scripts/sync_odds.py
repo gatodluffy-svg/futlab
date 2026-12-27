@@ -11,7 +11,10 @@ from pathlib import Path
 from statistics import median
 from zoneinfo import ZoneInfo
 
-from live_utils import same_team
+try:
+    from .live_utils import same_team
+except ImportError:
+    from live_utils import same_team
 
 KEY = os.environ.get("ODDAPI_KEY", "").strip()
 BASE = "https://api.the-odds-api.com/v4/sports"
