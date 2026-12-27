@@ -113,49 +113,10 @@ jobs:
           print(f"Guardados {len(matches)} jogos de {seasons_loaded} e {len(logos)} emblemas.")
           print("Jogos da época atual por liga:", current_counts)
           PY
-      - name: Validar PitchAPI e atualizar catálogo de competições
-        continue-on-error: true
+      - name: Sincronizar xG, remates e estatísticas avançadas PitchAPI
         env:
           PITCHAPI: ${{ secrets.PITCHAPI }}
-        run: |
-          python3 <<'PY'
-          import json, os, urllib.request, urllib.error, datetime, tempfile
-          key = os.environ.get("PITCHAPI", "").strip()
-          if not key:
-              print("Aviso: secret PITCHAPI não encontrado; sincronização principal continua sem PitchAPI.")
-              raise SystemExit(0)
-          req = urllib.request.Request(
-              "https://api.pitchapi.dev/v1/leagues",
-              headers={"X-API-KEY": key, "Accept": "application/json"}
-          )
-          try:
-              with urllib.request.urlopen(req, timeout=30) as response:
-                  payload = json.loads(response.read())
-          except urllib.error.HTTPError as exc:
-              raise SystemExit(f"PitchAPI respondeu HTTP {exc.code}; verificar o secret PITCHAPI.")
-          except Exception as exc:
-              raise SystemExit(f"Não foi possível contactar a PitchAPI: {exc}")
-          if not isinstance(payload, dict) or not isinstance(payload.get("data"), (dict, list)):
-              raise SystemExit("Resposta PitchAPI inesperada; catálogo não foi guardado.")
-          data = payload["data"]
-          leagues = data if isinstance(data, list) else data.get("leagues", data.get("items", []))
-          if not isinstance(leagues, list) or not leagues:
-              raise SystemExit("PitchAPI autenticou, mas não devolveu competições no formato esperado.")
-          output = {
-              "source": "PitchAPI",
-              "updatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-              "leagueCount": len(leagues),
-              "leagues": leagues
-          }
-          fd, temp_path = tempfile.mkstemp(prefix="pitchapi-", suffix=".json", dir=".")
-          try:
-              with os.fdopen(fd, "w", encoding="utf-8") as f:
-                  json.dump(output, f, ensure_ascii=False)
-              os.replace(temp_path, "pitchapi-leagues.json")
-          finally:
-              if os.path.exists(temp_path): os.unlink(temp_path)
-          print(f"PitchAPI autenticada. Catálogo guardado: {len(leagues)} competições.")
-          PY
+        run: python3 scripts/sync_pitchapi.py
       - name: Guardar data.json sem perder alterações recentes na main
         run: |
           cp data.json /tmp/futlab-data.json
@@ -164,6 +125,6 @@ jobs:
           cp /tmp/futlab-data.json data.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data.json pitchapi-leagues.json
-          git commit -m "Atualizar jogos reais e catálogo PitchAPI" || exit 0
+          git add data.json pitchapi-leagues.json pitchapi-data.json
+          git commit -m "Atualizar jogos reais e estatísticas avançadas PitchAPI" || exit 0
           git push
