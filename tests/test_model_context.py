@@ -45,6 +45,10 @@ class ModelContextTests(unittest.TestCase):
         self.assertEqual(porto["away"]["avgShotsOnTargetFor"], 6)
         self.assertEqual(porto["home"]["avgGoalsFor"], 1.5)
         self.assertEqual(porto["away"]["avgGoalsFor"], 1)
+        self.assertEqual(porto["home"]["scoredAtLeastOneMatches"], 2)
+        self.assertEqual(porto["home"]["wonOrDrewMatches"], 2)
+        self.assertEqual(porto["home"]["over15Matches"], 2)
+        self.assertEqual(porto["away"]["over15Matches"], 0)
         self.assertGreater(league["P1"]["home"]["avgSotFor"], 0)
 
     def test_missing_stats_do_not_become_zero(self):
@@ -56,6 +60,9 @@ class ModelContextTests(unittest.TestCase):
         porto = teams["P1|FC Porto"]["home"]
         self.assertIsNone(porto["avgShotsOnTargetFor"])
         self.assertEqual(porto["matches"], 1)
+        self.assertEqual(porto["scoredAtLeastOneMatches"], 1)
+        self.assertEqual(porto["wonOrDrewMatches"], 1)
+        self.assertEqual(porto["over15Matches"], 0)
         self.assertEqual(porto["shotsOnTargetForSamples"], 0)
 
     def test_weather_only_uses_known_stadium_city_and_near_kickoff_hour(self):

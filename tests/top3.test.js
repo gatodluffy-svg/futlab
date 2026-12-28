@@ -45,3 +45,60 @@ const staleStatsLive = { ...liveWithStats, live: {
 assert.deepEqual(window.FutLabTop3(staleStatsLive, input, false), [], "não usa estatísticas live com mais de 45 minutos");
 const noStatsTimeLive = { ...liveWithStats, live: { ...liveWithStats.live, statsUpdatedAt: null } };
 assert.deepEqual(window.FutLabTop3(noStatsTimeLive, input, false), [], "não apresenta TOP2 sem data de atualização das estatísticas");
+
+
+// Supabase: historical frequencies are shown only with a usable home/away sample.
+const contextMatch = { ...match, id: "ctx-1", league: "L1" };
+global.FutLabModelContext = {
+  teams: {
+    "L1|Casa Teste": { home: { matches: 6, scoredAtLeastOneMatches: 5, wonOrDrewMatches: 4, over15Matches: 4, avgGoalsFor: 1.8, avgGoalsAgainst: 1.0 } },
+    "L1|Fora Teste": { away: { matches: 6, scoredAtLeastOneMatches: 4, wonOrDrewMatches: 3, over15Matches: 5, avgGoalsFor: 1.4, avgGoalsAgainst: 1.7 } }
+  },
+  weather: {}
+};
+const richPicks = window.FutLabTop3(contextMatch, { ...input, lh: 2.1, la: 2.0, probs: [34, 33, 33] }, false);
+assert.ok(richPicks.some(x => x.market === "Golos casa · 1+" && x.historical?.successes === 5 && x.historical?.total === 6),
+  "Casa +0.5 mostra frequência real quando há pelo menos cinco jogos");
+assert.ok(richPicks.some(x => x.market === "Golos fora · 1+" && x.historical?.successes === 4 && x.historical?.total === 6),
+  "Fora +0.5 mostra frequência real quando há pelo menos cinco jogos");
+assert.ok(richPicks.some(x => x.market === "Golos totais · O1.5" && x.historical?.successes === 9 && x.historical?.total === 12),
+  "Mais de 1,5 mostra a frequência combinada observada");
+assert.ok(richPicks.every(x => x.reason.includes("Histórico observado:")), "frequência fica ao lado da probabilidade estimada");
+
+// Dupla hipótese: a frequência 1X/X2 usa o histórico da condição casa/fora correcta.
+const doublePicks = window.FutLabTop3(contextMatch, { ...input, lh: 1, la: 1, probs: [55, 25, 20] }, false);
+const doublePick = doublePicks.find(x => x.market === "Dupla hipótese");
+assert.ok(doublePick && doublePick.historical, "dupla hipótese exibe frequência observada quando existe amostra");
+assert.equal(doublePick.historical.successes, 4, "1X/X2 usa vitórias ou empates observados");
+
+// Amostras pequenas: sem frequência estimada e sem ajuste Supabase nas lambdas.
+global.FutLabModelContext = {
+  teams: {
+    "L1|Casa Teste": { home: { matches: 4, scoredAtLeastOneMatches: 3, wonOrDrewMatches: 3, over15Matches: 2, avgGoalsFor: 2.8, avgGoalsAgainst: 0.5 } },
+    "L1|Fora Teste": { away: { matches: 4, scoredAtLeastOneMatches: 3, wonOrDrewMatches: 2, over15Matches: 3, avgGoalsFor: 2.4, avgGoalsAgainst: 0.8 } }
+  },
+  weather: {}
+};
+const smallSamplePicks = window.FutLabTop3(contextMatch, { ...input, lh: 2.1, la: 2.0, probs: [34, 33, 33] }, false);
+assert.ok(smallSamplePicks.every(x => !x.historical), "não apresenta frequências com menos de cinco jogos");
+assert.ok(smallSamplePicks.every(x => !x.reason.includes("Supabase:")), "não aplica ajuste Supabase com amostra pequena");
+
+// Open-Meteo: só aplica ajuste para previsão recente e alinhada com a hora do encontro.
+global.FutLabModelContext = {
+  teams: {},
+  weather: {
+    "ctx-1": {
+      updatedAt: new Date().toISOString(),
+      forecastFor: contextMatch.date,
+      precipitationProbability: 80,
+      precipitationMm: 2.2,
+      windSpeedKmh: 48,
+      weatherCode: 95
+    }
+  }
+};
+const weatherPicks = window.FutLabTop3(contextMatch, { ...input, lh: 2.1, la: 2.0, probs: [34, 33, 33] }, false);
+assert.ok(weatherPicks.some(x => x.reason.includes("Open-Meteo:")), "Open-Meteo ajusta suavemente quando a previsão é válida");
+global.FutLabModelContext.weather["ctx-1"].updatedAt = new Date(Date.now() - 72 * 3600000).toISOString();
+const staleWeatherPicks = window.FutLabTop3(contextMatch, { ...input, lh: 2.1, la: 2.0, probs: [34, 33, 33] }, false);
+assert.ok(staleWeatherPicks.every(x => !x.reason.includes("Open-Meteo:")), "meteorologia antiga não afecta as previsões");

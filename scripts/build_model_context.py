@@ -281,6 +281,9 @@ def aggregate_history(rows):
                 "kickoff": row.get("kickoff"),
                 "goalsFor": goals_for,
                 "goalsAgainst": goals_against,
+                "scoredAtLeastOne": goals_for >= 1,
+                "wonOrDrew": goals_for >= goals_against,
+                "over15": goals_for + goals_against >= 2,
                 "shotsOnTargetFor": sot_for,
                 "shotsOnTargetAgainst": sot_against,
                 "possession": number(own_stats.get("possession")),
@@ -294,6 +297,9 @@ def aggregate_history(rows):
         samples = sorted(samples, key=lambda x: str(x.get("kickoff") or ""))[-12:]
         keys = ("goalsFor", "goalsAgainst", "shotsOnTargetFor", "shotsOnTargetAgainst", "possession")
         result = {"matches": len(samples)}
+        result["scoredAtLeastOneMatches"] = sum(1 for row in samples if row.get("scoredAtLeastOne") is True)
+        result["wonOrDrewMatches"] = sum(1 for row in samples if row.get("wonOrDrew") is True)
+        result["over15Matches"] = sum(1 for row in samples if row.get("over15") is True)
         for key in keys:
             values = [number(row.get(key)) for row in samples]
             values = [value for value in values if value is not None]
