@@ -351,5 +351,6 @@ g.FutLabRefreshTop3=function(){
 })();
 
 (function(){
+ if(typeof document==="undefined")return;
  const style=document.createElement("style");style.id="futlab-odds-ui-style";style.textContent=".match-odds{margin-top:8px;padding:9px 10px;border:1px solid #dce3ee;border-radius:10px;background:#f7f9fc}.match-odds-title{font-size:.76rem;font-weight:800;margin:0 0 6px;color:#294c7b}.match-odds-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.match-odds-item{min-width:0;padding:6px 5px;background:#eaf0f8;border-radius:8px;text-align:center}.match-odds-item span{display:block;font-size:.68rem;color:#64748b;overflow-wrap:anywhere}.match-odds-item b{display:block;font-size:.88rem;color:#2457a6}.match-odds-item small{display:block;font-size:.62rem;color:#64748b}.top3-quote{font-size:.7rem!important;color:#285d42!important;margin:5px 0 0!important}.match-odds-note{font-size:.66rem;color:#66758b;margin:7px 0 0}@media(prefers-color-scheme:dark){.match-odds{background:#1b2635;border-color:#34445a}.match-odds-title{color:#b7d3ff}.match-odds-item{background:#243247}.match-odds-item b{color:#b7d3ff}.match-odds-item span,.match-odds-item small,.match-odds-note{color:#a6b5c8}}";document.head.append(style);
 })();
