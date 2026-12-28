@@ -45,11 +45,17 @@ def merge_live_payload(snapshot, latest):
     return merged, final_results_merged, lineups_merged
 
 
-if len(sys.argv) != 3:
-    raise SystemExit("Uso: merge_live_publish.py <snapshot-live> <latest-data.json>")
-snapshot_path, latest_path = map(Path, sys.argv[1:])
-snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
-latest = json.loads(latest_path.read_text(encoding="utf-8"))
-merged, final_results_merged, lineups_merged = merge_live_payload(snapshot, latest)
-latest_path.write_text(json.dumps(latest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-print(f"Live fields merged: {merged} matches; final results confirmed: {final_results_merged}; pre-match lineups merged: {lineups_merged} matches")
+def main():
+    if len(sys.argv) != 3:
+        raise SystemExit("Uso: merge_live_publish.py <snapshot-live> <latest-data.json>")
+    snapshot_path, latest_path = map(Path, sys.argv[1:])
+    snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    latest = json.loads(latest_path.read_text(encoding="utf-8"))
+    merged, final_results_merged, lineups_merged = merge_live_payload(snapshot, latest)
+    latest_path.write_text(json.dumps(latest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"Live fields merged: {merged} matches; final results confirmed: {final_results_merged}; pre-match lineups merged: {lineups_merged} matches")
+    
+
+
+if __name__ == "__main__":
+    main()
