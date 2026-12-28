@@ -1,0 +1,55 @@
+name: Guardar histórico de jogos na Supabase
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "data.json"
+      - "scripts/publish_finished_to_supabase.py"
+      - "supabase/migrations/**"
+      - ".github/workflows/supabase-history.yml"
+  schedule:
+    - cron: "41 * * * *"
+permissions:
+  contents: write
+concurrency:
+  group: futlab-supabase-history
+  cancel-in-progress: false
+jobs:
+  publish-history:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Obter repositório
+        uses: actions/checkout@v4
+      - name: Verificar credenciais
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          python3 -m py_compile scripts/publish_finished_to_supabase.py
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "Histórico Supabase não enviado: requer SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY."
+            echo "A anon key não é suficiente para escritas permanentes seguras."
+            exit 0
+          fi
+      - name: Enviar jogos terminados
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 scripts/publish_finished_to_supabase.py
+      - name: Guardar apenas os hashes de sincronização
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add supabase-history-sync.json
+          if git diff --cached --quiet; then
+            echo "Nenhum jogo novo ou alterado para guardar."
+            exit 0
+          fi
+          git commit -m "Track Supabase match-history sync"
+          git push origin HEAD:main
