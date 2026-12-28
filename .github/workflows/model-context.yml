@@ -1,0 +1,45 @@
+name: Atualizar contexto do modelo (Supabase + Open-Meteo)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "13 */6 * * *"
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/build_model_context.py"
+      - "tests/test_model_context.py"
+      - "supabase-history-sync.json"
+permissions:
+  contents: write
+concurrency:
+  group: futlab-model-context
+  cancel-in-progress: false
+jobs:
+  model-context:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Obter repositório
+        uses: actions/checkout@v4
+      - name: Validar gerador e testes
+        run: |
+          python3 -m py_compile scripts/build_model_context.py
+          python3 -m unittest tests.test_model_context -v
+      - name: Construir contexto privado e meteorologia
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 scripts/build_model_context.py
+      - name: Publicar apenas agregados compactos
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add model-context.json
+          if git diff --cached --quiet; then
+            echo "O contexto do modelo não mudou."
+            exit 0
+          fi
+          git commit -m "Refresh compact model context and match weather"
+          git push origin HEAD:main
