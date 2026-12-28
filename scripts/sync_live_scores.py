@@ -14,20 +14,24 @@ import urllib.request
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from live_utils import (
-    LEAGUE_IDS,
-    find_calendar_fixture,
-    lineup_checkpoint,
-    normalize_fixture_details,
-    same_team,
-)
-from api_quota import (
-    AUTOMATION_DAILY_LIMIT,
-    CATEGORY_LIMITS,
-    LIVE_INTERVAL_SECONDS,
-    SLOW_LIVE_AFTER_CALLS,
-    SLOW_LIVE_INTERVAL_SECONDS,
-)
+try:
+    from .live_utils import (
+        LEAGUE_IDS, find_calendar_fixture, lineup_checkpoint,
+        normalize_fixture_details, same_team,
+    )
+    from .api_quota import (
+        AUTOMATION_DAILY_LIMIT, CATEGORY_LIMITS, LIVE_INTERVAL_SECONDS,
+        SLOW_LIVE_AFTER_CALLS, SLOW_LIVE_INTERVAL_SECONDS,
+    )
+except ImportError:
+    from live_utils import (
+        LEAGUE_IDS, find_calendar_fixture, lineup_checkpoint,
+        normalize_fixture_details, same_team,
+    )
+    from api_quota import (
+        AUTOMATION_DAILY_LIMIT, CATEGORY_LIMITS, LIVE_INTERVAL_SECONDS,
+        SLOW_LIVE_AFTER_CALLS, SLOW_LIVE_INTERVAL_SECONDS,
+    )
 
 KEY = os.environ.get("APIFOOTBALL_KEY", "").strip()
 BASE = "https://v3.football.api-sports.io"
@@ -525,6 +529,8 @@ def reconcile_stale_results(data):
         )
     except BudgetExhausted as error:
         print("Reconciliação de resultados antigos adiada:", error)
+        cache["staleReconcileDate"] = TODAY
+        cache["staleReconcileAt"] = NOW.isoformat()
         return 0
     except Exception as error:
         print("Falha ao consultar calendário para reconciliação:", str(error)[:180])
