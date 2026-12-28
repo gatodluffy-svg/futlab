@@ -18,7 +18,10 @@ LEAGUES = {
 HEADERS = {"X-API-KEY": KEY, "Accept": "application/json", "User-Agent": "FutLab/1.0"}
 TODAY = datetime.datetime.now(datetime.timezone.utc)
 CUTOFF = TODAY - datetime.timedelta(days=240)
-MAX_ENRICH = 50
+try:
+    MAX_ENRICH = max(0, min(int(os.environ.get("PITCHAPI_MAX_ENRICH", "50")), 50))
+except ValueError as error:
+    raise SystemExit("PITCHAPI_MAX_ENRICH deve ser um inteiro entre 0 e 50.") from error
 DELAY = 0.35
 CACHE_PATH = Path("pitchapi-data.json")
 CATALOG_PATH = Path("pitchapi-leagues.json")
