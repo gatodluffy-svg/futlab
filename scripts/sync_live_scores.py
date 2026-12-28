@@ -464,6 +464,26 @@ def poll_live_fixtures(window, data):
     return updated
 
 
+def needs_stale_reconciliation(match, now=NOW):
+    """True only for past, unresolved fixtures beyond the 150-minute grace period."""
+    kickoff = parse_dt(match.get("date"))
+    if not kickoff:
+        return False
+    age = (now - kickoff).total_seconds()
+    if not (150 * 60 <= age <= 72 * 60 * 60):
+        return False
+    status = str(match.get("status") or "").upper()
+    live = match.get("live") or {}
+    live_status = str(live.get("status") or "").upper()
+    official_final = status in {"FINISHED", "AWARDED"} or live_status in FINISHED_STATUSES
+    has_final_score = (
+        live.get("homeScore") is not None and live.get("awayScore") is not None
+    ) or (match.get("hg") is not None and match.get("ag") is not None)
+    if official_final and has_final_score:
+        return False
+    return live_status not in {"SUSP", "INT", "PST", "CANC", "ABD"}
+
+
 def reconcile_stale_results(data):
     """One daily catch-up for past fixtures whose result/feed is still unresolved.
 
@@ -475,23 +495,8 @@ def reconcile_stale_results(data):
     now_matches = []
     for match in data.get("matches") or []:
         kickoff = parse_dt(match.get("date"))
-        if not kickoff:
-            continue
-        age = (NOW - kickoff).total_seconds()
-        if not (150 * 60 <= age <= 72 * 60 * 60):
-            continue
-        status = str(match.get("status") or "").upper()
-        live = match.get("live") or {}
-        live_status = str(live.get("status") or "").upper()
-        official_final = status in {"FINISHED", "AWARDED"} or live_status in FINISHED_STATUSES
-        has_final_score = (
-            live.get("homeScore") is not None and live.get("awayScore") is not None
-        ) or (match.get("hg") is not None and match.get("ag") is not None)
-        if official_final and has_final_score:
-            continue
-        if live_status in {"SUSP", "INT", "PST", "CANC", "ABD"}:
-            continue
-        now_matches.append((match, kickoff))
+        if kickoff and needs_stale_reconciliation(match, NOW):
+            now_matches.append((match, kickoff))
 
     if not now_matches:
         return 0
