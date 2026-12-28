@@ -26,7 +26,7 @@ jobs:
       - name: Validar gerador e testes
         run: |
           python3 -m py_compile scripts/build_model_context.py
-          python3 -m unittest tests.test_model_context -v
+          python3 -m unittest discover -s tests -p "test_model_context.py" -v
       - name: Construir contexto privado e meteorologia
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
