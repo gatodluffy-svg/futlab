@@ -158,11 +158,21 @@ def _supabase_response_status(response):
         return 0
 
 
-def _decode_supabase_batch(response, raw, offset):
+def _safe_url_label(value):
+    """Return a URL without query/fragment data, which could contain credentials."""
+    parsed = urllib.parse.urlsplit(str(value or ""))
+    if not parsed.scheme or not parsed.netloc:
+        return "URL indisponível"
+    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
+
+
+def _decode_supabase_batch(response, raw, offset, endpoint):
     """Decode a PostgREST page without treating an empty 2xx response as JSON."""
     status = _supabase_response_status(response)
     headers = getattr(response, "headers", {}) or {}
     content_type = headers.get("Content-Type", headers.get("content-type", ""))
+    geturl = getattr(response, "geturl", None)
+    response_url = geturl() if callable(geturl) else endpoint
     if status == 204 or not raw or not raw.strip():
         print(
             "Supabase histórico sem conteúdo "
@@ -176,7 +186,7 @@ def _decode_supabase_batch(response, raw, offset):
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise RuntimeError(
             "Supabase devolveu uma resposta não-JSON "
-            f"(HTTP {status}, Content-Type {content_type or 'indisponível'}, offset {offset})."
+            f"(HTTP {status}, Content-Type {content_type or 'indisponível'}, offset {offset}, endpoint {_safe_url_label(endpoint)}, resposta {_safe_url_label(response_url)})."
         ) from error
 
     if not isinstance(batch, list):
@@ -212,7 +222,7 @@ def get_supabase_history(url, key, opener=urllib.request.urlopen):
         try:
             with opener(request, timeout=30) as response:
                 raw = response.read()
-                batch, terminal = _decode_supabase_batch(response, raw, start)
+                batch, terminal = _decode_supabase_batch(response, raw, start, endpoint + "?" + params)
         except urllib.error.HTTPError as error:
             raise RuntimeError(
                 f"Supabase REST falhou (HTTP {error.code}, offset {start})."
