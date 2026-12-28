@@ -13,12 +13,12 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      ODDAPI_KEY: ${{ secrets.ODDAPI_KEY }}
     steps:
       - name: Obter repositório
         uses: actions/checkout@v4
       - name: Recolher odds com limite diário rígido
-        env:
-          ODDAPI_KEY: ${{ secrets.ODDAPI_KEY }}
         run: |
           python3 -m py_compile scripts/sync_odds.py scripts/live_utils.py scripts/merge_odds_publish.py
           if [ -z "$ODDAPI_KEY" ]; then
@@ -27,6 +27,7 @@ jobs:
           fi
           python3 scripts/sync_odds.py
       - name: Publicar sem sobrescrever dados live concorrentes
+        if: env.ODDAPI_KEY != ''
         run: |
           cp data.json /tmp/futlab-odds-data.json
           cp odds-cache.json /tmp/futlab-odds-cache.json
