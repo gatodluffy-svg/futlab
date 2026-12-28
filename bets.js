@@ -174,8 +174,7 @@ function statsModel(match,p){
  // Fadiga calculada com os jogos oficiais concluídos do data.json; fallback para lastPlayed PitchAPI se o calendário não tiver amostra.
  const calendarRestHome=restDaysFromCalendar(match,match.home);
  const calendarRestAway=restDaysFromCalendar(match,match.away);
- const restHome=calendarRestHome!==null?calendarRestHome:daysBetween(match.date,h.lastPlayed);
- const restAway=calendarRestAway!==null?calendarRestAway:daysBetween(match.date,a.lastPlayed);
+ const restHome=calendarRestHome,restAway=calendarRestAway;
  const homeFatigue=fatigueFactor(restHome),awayFatigue=fatigueFactor(restAway);
  if(homeFatigue>0)rawH=clamp(rawH*(1-homeFatigue),.15,4.2);
  if(awayFatigue>0)rawA=clamp(rawA*(1-awayFatigue),.15,4.2);

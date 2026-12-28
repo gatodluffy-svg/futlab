@@ -263,23 +263,17 @@ def map_fixtures(window):
     return fixture_map
 
 
-def fetch_daily_injuries(data):
-    """Fetch one date-wide injuries snapshot per UTC day, respecting provider guidance."""
+def fetch_daily_injuries(data, window):
+    """Fetch one date-wide injuries snapshot per day, only in the T-40 pre-match window."""
     if cache.get("injuriesFetchedDate") == TODAY:
         return 0
     if int(cache.get("requestCounts", {}).get("injuries", 0) or 0) >= CATEGORY_LIMITS.get("injuries", 0):
         print("Consulta diária de ausências já consumida; cache preservada.")
         return 0
 
-    horizon = NOW + datetime.timedelta(days=7)
     candidates = []
-    for match in data.get("matches") or []:
-        start = parse_dt(match.get("date"))
-        status = str(match.get("status") or "").upper()
-        live_status = str((match.get("live") or {}).get("status") or "").upper()
-        if not start or start < NOW or start > horizon:
-            continue
-        if status in {"FINISHED", "AWARDED", "CANCELLED", "POSTPONED"} or live_status in FINISHED_STATUSES:
+    for match, start, delta in window or []:
+        if not (0 < delta <= LINEUP_LOOKAHEAD_SECONDS):
             continue
         day = local_date(match.get("date"))
         if day:
@@ -721,7 +715,7 @@ def main():
 
     initialize_cache()
     stale_finalized = reconcile_stale_results(data)
-    injuries_updated = fetch_daily_injuries(data)
+    injuries_updated = 0
     window = match_window(data)
     if not window:
         attach_cached_injuries(data)
@@ -743,6 +737,7 @@ def main():
 
     fetch_schedules(window)
     map_fixtures(window)
+    injuries_updated = fetch_daily_injuries(data, window)
     attach_cached_injuries(data)
     lineup_updates = fetch_pre_match_lineups(window, data)
     live_updates = poll_live_fixtures(window, data)

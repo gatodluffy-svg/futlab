@@ -121,3 +121,10 @@ assert.equal(window.FutLabFatigueFactor(3), 0.005, "três dias geram ajuste pequ
 assert.equal(window.FutLabFatigueFactor(0), 0.015, "penalização de fadiga tem limite de 1,5%");
 assert.equal(window.FutLabFatigueFactor(null), 0, "sem histórico não inventa fadiga");
 global.FutLabCalendarMatches = [];
+
+
+// Missing calendar history means no fatigue adjustment, even if an external team object carries lastPlayed.
+global.FutLabCalendarMatches = [];
+assert.equal(window.FutLabRestDaysFromCalendar(
+  { id: "no-rest-data", date: "2027-01-01T20:00:00Z" }, "Casa Teste"
+), null, "sem jogo anterior oficial em data.json o descanso fica desconhecido");

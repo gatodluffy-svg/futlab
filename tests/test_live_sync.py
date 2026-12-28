@@ -228,16 +228,18 @@ class InjuriesIntegrationTests(unittest.TestCase):
                 "injuriesByFixture": {},
             }
             data = {"matches": [
-                {"id": "m1", "date": "2026-12-28T15:00:00Z", "status": "TIMED"},
-                {"id": "m2", "date": "2026-12-28T17:00:00Z", "status": "TIMED"},
+                {"id": "m1", "date": "2026-12-28T12:30:00Z", "status": "TIMED"},
+                {"id": "m2", "date": "2026-12-28T12:55:00Z", "status": "TIMED"},
             ]}
+            window = live_sync.match_window(data)
+            self.assertEqual(len(window), 1, "só o jogo dentro de T-40 entra na consulta")
             response = [{
                 "fixture": {"id": 101},
                 "player": {"id": 7, "name": "Player One", "type": "Missing Fixture", "reason": "Knee injury"},
                 "team": {"name": "FC Porto"},
             }]
             with patch.object(live_sync, "request_json", return_value=response) as request:
-                count = live_sync.fetch_daily_injuries(data)
+                count = live_sync.fetch_daily_injuries(data, window)
                 self.assertEqual(count, 1)
                 request.assert_called_once_with("injuries", {"date": "2026-12-28", "timezone": "Europe/Lisbon"}, bucket="injuries")
             self.assertEqual(live_sync.attach_cached_injuries(data), 1)
@@ -245,7 +247,13 @@ class InjuriesIntegrationTests(unittest.TestCase):
             self.assertIsNone(data["matches"][1].get("absences"))
             self.assertTrue(data["hasAbsenceData"])
             with patch.object(live_sync, "request_json") as request:
-                self.assertEqual(live_sync.fetch_daily_injuries(data), 0)
+                self.assertEqual(live_sync.fetch_daily_injuries(data, window), 0)
+                request.assert_not_called()
+            far_data = {"matches": [{"id": "far", "date": "2026-12-28T15:00:00Z", "status": "TIMED"}]}
+            far_window = live_sync.match_window(far_data)
+            self.assertEqual(far_window, [], "não consulta lesões vários dias/horas antes do pré-jogo")
+            with patch.object(live_sync, "request_json") as request:
+                self.assertEqual(live_sync.fetch_daily_injuries(far_data, far_window), 0)
                 request.assert_not_called()
         finally:
             live_sync.NOW, live_sync.TODAY, live_sync.cache = old_now, old_today, old_cache
