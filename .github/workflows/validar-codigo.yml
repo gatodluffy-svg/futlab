@@ -11,6 +11,10 @@ on:
       - 'index.html'
       - 'sw.js'
       - 'freshness.js'
+      - 'match-center.js'
+      - 'odds-cache.json'
+      - 'supabase/migrations/**'
+      - 'supabase-history-sync.json'
       - 'scripts/*.py'
       - 'data.json'
       - 'pitchapi-data.json'
@@ -24,6 +28,8 @@ on:
       - '.github/workflows/live-scores.yml'
       - '.github/workflows/atualizar-jogos-reais.yml'
       - '.github/workflows/onzes.yml'
+      - '.github/workflows/odds.yml'
+      - '.github/workflows/supabase-history.yml'
   # Validar todos os PRs: evitar que alterações fora do filtro de push escapem aos testes.
   pull_request:
 jobs:
