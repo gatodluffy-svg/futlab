@@ -1,0 +1,115 @@
+name: Atualizar estatísticas PitchAPI (semanal)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "35 4 * * 1"
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/sync_pitchapi.py"
+      - "build_app_data.py"
+      - ".github/workflows/pitchapi-weekly.yml"
+permissions:
+  contents: write
+concurrency:
+  group: futlab-pitchapi-weekly
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Obter repositório
+        uses: actions/checkout@v4
+      - name: Restaurar histórico PitchAPI
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: pitchapi-data.json
+          key: pitchapi-data-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            pitchapi-data-${{ runner.os }}-${{ github.ref_name }}-
+      - name: Recuperar snapshot histórico se necessário
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          cache = Path("pitchapi-data.json")
+          def complete():
+              try:
+                  data = json.loads(cache.read_text(encoding="utf-8"))
+                  return len(data.get("matches") or {}) >= 500 and len(data.get("teams") or {}) >= 100
+              except (OSError, ValueError, TypeError):
+                  return False
+          if not complete():
+              legacy = "d7687bb5e31764ca3cc05b40662f211c449dad6d"
+              print("Cache da Actions incompleta; recuperar snapshot histórico conhecido.")
+              subprocess.run(["git", "fetch", "--no-tags", "--depth=1", "origin", legacy], check=True)
+              with cache.open("wb") as output:
+                  subprocess.run(["git", "show", f"{legacy}:pitchapi-data.json"], stdout=output, check=True)
+          data = json.loads(cache.read_text(encoding="utf-8"))
+          matches, teams = len(data.get("matches") or {}), len(data.get("teams") or {})
+          if matches < 500 or teams < 100:
+              raise SystemExit(f"Snapshot histórico incompleto: {matches} jogos, {teams} equipas.")
+          print(f"Cache pronta: {matches} jogos históricos e {teams} equipas.")
+          PY
+      - name: Atualizar métricas com limite semanal conservador
+        env:
+          PITCHAPI: ${{ secrets.PITCHAPI }}
+          PITCHAPI_MAX_ENRICH: "4"
+        run: |
+          python3 -m py_compile scripts/sync_pitchapi.py build_app_data.py
+          python3 scripts/sync_pitchapi.py
+          python3 build_app_data.py
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          app = json.loads(Path("pitchapi-app.json").read_text(encoding="utf-8"))
+          teams = app.get("teams") or {}
+          leaked = [name for name, team in teams.items() if "sample" in (team or {})]
+          if leaked:
+              raise SystemExit("O campo sample foi encontrado em pitchapi-app.json.")
+          if not teams:
+              raise SystemExit("Snapshot PitchAPI sem equipas; não publicar.")
+          print(f"Snapshot compacto validado: {len(teams)} equipas e {len(app.get('matches') or {})} jogos; sample excluído.")
+          PY
+      - name: Guardar cache histórica na Actions
+        uses: actions/cache/save@v4
+        with:
+          path: pitchapi-data.json
+          key: pitchapi-data-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
+      - name: Publicar apenas snapshot compacto
+        run: |
+          cp pitchapi-app.json /tmp/futlab-pitchapi-app.json
+          cp pitchapi-leagues.json /tmp/futlab-pitchapi-leagues.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            cp /tmp/futlab-pitchapi-app.json pitchapi-app.json
+            cp /tmp/futlab-pitchapi-leagues.json pitchapi-leagues.json
+            python3 - <<'PY'
+          import json
+          from pathlib import Path
+          app = json.loads(Path("pitchapi-app.json").read_text(encoding="utf-8"))
+          if any("sample" in (team or {}) for team in (app.get("teams") or {}).values()):
+              raise SystemExit("sample não pode ser publicado.")
+          PY
+            git add pitchapi-app.json pitchapi-leagues.json
+            if git diff --cached --quiet; then
+              echo "O snapshot PitchAPI não mudou."
+              exit 0
+            fi
+            git commit -m "Refresh weekly compact PitchAPI statistics"
+            if git push origin HEAD:main; then
+              echo "Snapshot PitchAPI semanal publicado no attempt $attempt."
+              exit 0
+            fi
+            echo "Atualização concorrente; nova tentativa ($attempt/3)."
+            sleep 3
+          done
+          echo "Não foi possível publicar o snapshot PitchAPI após 3 tentativas."
+          exit 1
