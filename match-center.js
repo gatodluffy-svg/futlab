@@ -85,7 +85,7 @@ function lineupImpact(data,match){
   const players=(row.live&&row.live.playerRatings)||row.playerRatings||[];
   for(const player of players){const id=String(player.id||"");const rating=Number(player.rating);if(!id||!Number.isFinite(rating))continue;(history[id]||(history[id]=[])).push(rating);}
  }
- function avg(players){const values=players.map(p=>history[String(p.id||"")]||[]).filter(x=>Number.isFinite(x)).filter(x=>x>=0&&x<=10).filter(x=>x!==null);const qualified=values.filter(x=>x.length>=2).map(x=>x.reduce((s,v)=>s+v,0)/x.length);return {count:players.length,qualified:qualified.length,mean:qualified.length?qualified.reduce((s,v)=>s+v,0)/qualified.length:null};}
+ function avg(players){const values=players.map(p=>(history[String(p.id||"")]||[]).filter(x=>Number.isFinite(x)&&x>=0&&x<=10));const qualified=values.filter(x=>x.length>=2).map(x=>x.reduce((s,v)=>s+v,0)/x.length);return {count:players.length,qualified:qualified.length,mean:qualified.length?qualified.reduce((s,v)=>s+v,0)/qualified.length:null};}
  const h=avg(hx),a=avg(ax),usable=h.qualified>=7&&a.qualified>=7;
  let modifier=0;if(usable)modifier=Math.max(-.03,Math.min(.03,(h.mean-a.mean)*.015));
  return {homeCount:hx.length,awayCount:ax.length,home:h,away:a,usable,modifier};
@@ -137,8 +137,7 @@ function valueCard(wrap,match,data){
   grid.append(row);
  }
  card.append(grid);
- card.append(el("div","mc-value-form", " "));
- const form=el("div","mc-value-form");
+  const form=el("div","mc-value-form");
  const homeStat=el("div","mc-stat"),awayStat=el("div","mc-stat");
  homeStat.append(el("b","",match.home),el("span","",model.h.n+" jogos · "+model.h.gf.toFixed(2)+" marcados / "+(model.h.ga==null?"—":model.h.ga.toFixed(2))+" sofridos por jogo"+(model.h.sotN>=2?" · "+model.h.sot.toFixed(1)+" remates à baliza":"")));
  awayStat.append(el("b","",match.away),el("span","",model.a.n+" jogos · "+model.a.gf.toFixed(2)+" marcados / "+(model.a.ga==null?"—":model.a.ga.toFixed(2))+" sofridos por jogo"+(model.a.sotN>=2?" · "+model.a.sot.toFixed(1)+" remates à baliza":"")));
