@@ -31,7 +31,27 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: python3 scripts/build_model_context.py
+          PYTHONUNBUFFERED: "1"
+        run: |
+          test -n "$SUPABASE_URL" || { echo "SUPABASE_URL em falta."; exit 1; }
+          test -n "$SUPABASE_SERVICE_ROLE_KEY" || { echo "SUPABASE_SERVICE_ROLE_KEY em falta."; exit 1; }
+          python3 scripts/build_model_context.py
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          context = json.loads(Path("model-context.json").read_text(encoding="utf-8"))
+          if not context.get("updatedAt"):
+              raise SystemExit("model-context.json sem timestamp de atualização.")
+          if int(context.get("supabaseHistoryMatches") or 0) <= 0 or not context.get("teams"):
+              raise SystemExit("Supabase não devolveu histórico utilizável; não publicar contexto vazio.")
+          if not isinstance(context.get("weather"), dict):
+              raise SystemExit("Contexto meteorológico inválido.")
+          print(
+              "Contexto verificado: "
+              f"{context['supabaseHistoryMatches']} jogos Supabase, "
+              f"{len(context['teams'])} equipas e {len(context['weather'])} previsões meteorológicas."
+          )
+          PY
       - name: Publicar apenas agregados compactos
         run: |
           git config user.name "github-actions[bot]"
