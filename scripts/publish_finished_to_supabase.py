@@ -133,11 +133,13 @@ def run(data, state, now, url, service_key):
     cutoff = now - LOOKBACK
     pending = []
     fingerprints = {}
+    eligible_count = 0
 
     for match in data.get("matches") or []:
         kickoff = parse_dt(match.get("date"))
         if not kickoff or kickoff < cutoff or kickoff > now or not finished(match):
             continue
+        eligible_count += 1
         row = history_row(match)
         match_id = row["match_id"]
         digest = fingerprint(row)
@@ -162,7 +164,11 @@ def run(data, state, now, url, service_key):
 
     state["sent"] = sent
     state["lastSuccessfulSyncAt"] = now.isoformat()
-    return published, state, f"{published} registos finais enviados/atualizados na Supabase."
+    return published, state, (
+        f"{published} registos finais enviados/atualizados na Supabase; "
+        f"{eligible_count} jogos elegíveis nos últimos 3 dias; "
+        f"{len(pending)} registos novos ou alterados."
+    )
 
 
 def main():
