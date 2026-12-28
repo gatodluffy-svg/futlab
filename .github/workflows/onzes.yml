@@ -1,56 +1,14 @@
-name: Onzes iniciais
+name: Onzes iniciais (desativado)
 on:
   workflow_dispatch:
-# Agendamento automático desativado: os onzes passam a ser obtidos via API-Football
-# nos pontos T-40 e T-15 pelo workflow live-scores.yml.
 permissions:
-  contents: write
-concurrency:
-  group: futlab-onzes
-  cancel-in-progress: false
+  contents: read
 jobs:
-  onzes:
-    if: github.ref == 'refs/heads/main'
+  retired:
     runs-on: ubuntu-latest
-    timeout-minutes: 175
     steps:
-      - uses: actions/checkout@v4
-      - name: Restaurar cache persistente PitchAPI
-        uses: actions/cache/restore@v4
-        with:
-          path: pitchapi-data.json
-          key: pitchapi-data-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
-          restore-keys: |
-            pitchapi-data-${{ runner.os }}-${{ github.ref_name }}-
-      - name: Recuperar e validar cache PitchAPI
+      - name: Indicar fonte única de onzes
         run: |
-          python3 - <<'PY'
-          import json, subprocess
-          from pathlib import Path
-          cache = Path("pitchapi-data.json")
-          def complete():
-              try:
-                  data = json.loads(cache.read_text(encoding="utf-8"))
-                  return (len(data.get("matches") or {}) >= 500
-                          and len(data.get("teams") or {}) >= 100)
-              except Exception:
-                  return False
-          if not complete():
-              legacy = "d7687bb5e31764ca3cc05b40662f211c449dad6d"
-              print("Cache não encontrada/incompleta; recuperar snapshot histórico.")
-              subprocess.run(["git", "fetch", "--no-tags", "--depth=1", "origin", legacy], check=True)
-              with cache.open("wb") as output:
-                  subprocess.run(["git", "show", f"{legacy}:pitchapi-data.json"], stdout=output, check=True)
-          data = json.loads(cache.read_text(encoding="utf-8"))
-          counts = (len(data.get("matches") or {}), len(data.get("teams") or {}))
-          if counts[0] < 500 or counts[1] < 100:
-              raise SystemExit(f"Cache PitchAPI incompleta: {counts}")
-          print(f"Cache PitchAPI pronta para os onzes: {counts[0]} jogos, {counts[1]} equipas.")
-          PY
-      - name: Sincronizar onzes com intervalos ajustados à hora do jogo
-        env:
-          PITCHAPI: ${{ secrets.PITCHAPI }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          python3 -u scripts/sync_lineups.py --watch
+          echo "Este workflow foi desativado."
+          echo "Os onzes iniciais são obtidos exclusivamente pela API-Football em live-scores.yml."
+          echo "A sincronização consulta T-40 e T-15 através de scripts/sync_live_scores.py."
