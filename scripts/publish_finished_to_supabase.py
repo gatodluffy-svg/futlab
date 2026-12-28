@@ -125,7 +125,7 @@ def atomic_write(path, data):
             os.unlink(temp)
 
 
-def run(data, state, now, url, service_key, backfill_season=None):
+def run(data, state, now, url, service_key, backfill_season=None, force_backfill=False):
     if not url or not service_key:
         return 0, state, "SUPABASE_SERVICE_ROLE_KEY em falta; não foi feita escrita pública insegura."
 
@@ -145,7 +145,7 @@ def run(data, state, now, url, service_key, backfill_season=None):
                 f"Backfill bloqueado: época pedida {season} difere de data.json.currentSeason {current_season}."
             )
         season_key = str(season)
-        if backfilled.get(season_key):
+        if backfilled.get(season_key) and not force_backfill:
             return 0, state, f"Backfill da época {season} já concluído; nenhuma escrita repetida."
         season_start = dt.datetime(season, 7, 1, tzinfo=UTC)
     else:
@@ -169,7 +169,7 @@ def run(data, state, now, url, service_key, backfill_season=None):
         eligible_count += 1
         digest = fingerprint(row)
         old = sent.get(match_id) or {}
-        if old.get("fingerprint") != digest:
+        if force_backfill or old.get("fingerprint") != digest:
             pending.append((match_id, digest, row, kickoff))
 
     if season_start is not None and eligible_count > MAX_BACKFILL_ROWS:
@@ -228,7 +228,12 @@ def main():
         return
     now = dt.datetime.now(UTC)
     backfill_season = os.environ.get("SUPABASE_BACKFILL_SEASON", "").strip() or None
-    published, state, message = run(data, state, now, url, service_key, backfill_season=backfill_season)
+    force_backfill = os.environ.get("SUPABASE_BACKFILL_FORCE", "").strip() == "1"
+    published, state, message = run(
+        data, state, now, url, service_key,
+        backfill_season=backfill_season,
+        force_backfill=force_backfill,
+    )
     atomic_write(STATE_PATH, state)
     print(message)
 
