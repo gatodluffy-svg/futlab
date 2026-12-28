@@ -29,8 +29,8 @@ class BuildAppDataQuotaTests(unittest.TestCase):
         self.assertIn("match-1", app["matches"])
         self.assertNotIn("playerProfiles", app)
 
-    def test_lineups_are_reused_from_the_dedicated_cache(self):
-        lineups = {
+    def test_pitchapi_lineups_are_not_shipped(self):
+        legacy_lineups = {
             "matches": {
                 "match-1": {
                     "home": {"starters": [{"id": "p1"}], "confirmed": True},
@@ -44,13 +44,9 @@ class BuildAppDataQuotaTests(unittest.TestCase):
             "teams": {},
             "playerProfiles": {},
             "matches": {"match-1": {"status": "scheduled"}},
-        }, lineups)
+        }, legacy_lineups)
 
-        self.assertEqual(
-            app["matches"]["match-1"]["details"]["lineups"]["home"]["starters"][0]["id"],
-            "p1",
-        )
-        self.assertTrue(app["matches"]["match-1"]["details"]["lineups"]["away"]["confirmed"])
+        self.assertIsNone(app["matches"]["match-1"]["details"]["lineups"])
 
     def test_raw_team_history_is_not_shipped_to_the_phone(self):
         app = build_app_data({"teams": {"t": {"name": "Casa", "xgFor": 1.2, "sample": [{"xgFor": 1}]}}, "matches": {}})
