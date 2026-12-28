@@ -392,6 +392,13 @@ def apply_fixture_row(row, match, mapping):
     match["live"] = live
     if normalized.get("players"):
         match["playerRatings"] = normalized["players"]
+
+    if str(status.get("short") or "").upper() in FINISHED_STATUSES:
+        # Only the provider's final status may populate the official calendar result.
+        if goals.get("home") is not None and goals.get("away") is not None:
+            match["status"] = "FINISHED"
+            match["hg"] = int(goals["home"])
+            match["ag"] = int(goals["away"])
     return live
 
 
@@ -457,6 +464,129 @@ def poll_live_fixtures(window, data):
     return updated
 
 
+def reconcile_stale_results(data):
+    """One daily catch-up for past fixtures whose result/feed is still unresolved.
+
+    Uses one date+league fixture-list request and one combined fixture-details request.
+    The same global request budget and category caps apply.
+    """
+    if cache.get("staleReconcileDate") == TODAY:
+        return 0
+    now_matches = []
+    for match in data.get("matches") or []:
+        kickoff = parse_dt(match.get("date"))
+        if not kickoff:
+            continue
+        age = (NOW - kickoff).total_seconds()
+        if not (150 * 60 <= age <= 72 * 60 * 60):
+            continue
+        status = str(match.get("status") or "").upper()
+        live = match.get("live") or {}
+        live_status = str(live.get("status") or "").upper()
+        official_final = status in {"FINISHED", "AWARDED"} or live_status in FINISHED_STATUSES
+        has_final_score = (
+            live.get("homeScore") is not None and live.get("awayScore") is not None
+        ) or (match.get("hg") is not None and match.get("ag") is not None)
+        if official_final and has_final_score:
+            continue
+        if live_status in {"SUSP", "INT", "PST", "CANC", "ABD"}:
+            continue
+        now_matches.append((match, kickoff))
+
+    if not now_matches:
+        return 0
+
+    league_ids_by_code = {
+        "P1": 94, "E0": 39, "SP1": 140, "I1": 135, "D1": 78, "F1": 61,
+    }
+    groups = {}
+    for match, kickoff in now_matches:
+        league_id = league_ids_by_code.get(match.get("league"))
+        if league_id not in LEAGUE_IDS:
+            continue
+        local_day = kickoff.astimezone(LISBON).date().isoformat()
+        key = (local_day, match.get("league"), league_id)
+        groups.setdefault(key, []).append((match, kickoff))
+
+    if not groups:
+        return 0
+    (day, league_code, league_id), candidates = max(groups.items(), key=lambda item: len(item[1]))
+
+    try:
+        schedule = request_json(
+            "fixtures",
+            {"date": day, "league": league_id, "season": int(day[:4]), "timezone": "Europe/Lisbon"},
+            bucket="schedule",
+        )
+    except BudgetExhausted as error:
+        print("Reconciliação de resultados antigos adiada:", error)
+        return 0
+    except Exception as error:
+        print("Falha ao consultar calendário para reconciliação:", str(error)[:180])
+        return 0
+
+    mapping_by_fixture = {}
+    for match, kickoff in candidates:
+        found = find_calendar_fixture(match, schedule, LEAGUE_IDS, tolerance_seconds=45 * 60)
+        if not found:
+            continue
+        fixture = found.get("fixture") or {}
+        teams = found.get("teams") or {}
+        fixture_id = fixture.get("id")
+        if fixture_id is None:
+            continue
+        mapping = {
+            "fixtureId": fixture_id,
+            "date": fixture.get("date"),
+            "leagueId": league_id,
+            "apiHome": (teams.get("home") or {}).get("name"),
+            "apiAway": (teams.get("away") or {}).get("name"),
+        }
+        cache["fixtureMap"][str(match.get("id"))] = mapping
+        mapping_by_fixture[str(fixture_id)] = (match, mapping)
+
+    if not mapping_by_fixture:
+        print(f"Reconciliação {league_code} {day}: nenhum jogo correspondente na API.")
+        cache["staleReconcileDate"] = TODAY
+        return 0
+
+    ids = sorted(mapping_by_fixture)
+    try:
+        details = request_json(
+            "fixtures",
+            {"ids": "-".join(ids)},
+            bucket="live",
+            timeout=35,
+        )
+    except BudgetExhausted as error:
+        print("Detalhes para confirmar resultados antigos adiados:", error)
+        return 0
+    except Exception as error:
+        print("Falha ao obter detalhes para confirmar resultados:", str(error)[:180])
+        return 0
+
+    updated = 0
+    finalized = 0
+    for row in details:
+        fixture_id = str((row.get("fixture") or {}).get("id") or "")
+        target = mapping_by_fixture.get(fixture_id)
+        if not target:
+            continue
+        match, mapping = target
+        live = apply_fixture_row(row, match, mapping)
+        updated += 1
+        if str(live.get("status") or "").upper() in FINISHED_STATUSES:
+            finalized += 1
+
+    cache["staleReconcileDate"] = TODAY
+    cache["staleReconcileAt"] = NOW.isoformat()
+    print(
+        f"Reconciliação {league_code} {day}: {updated} jogos revistos, "
+        f"{finalized} finais confirmados por API-Football."
+    )
+    return finalized
+
+
 def main():
     if not KEY:
         print("APIFOOTBALL_KEY ausente; sincronização API-Football ignorada.")
@@ -468,10 +598,22 @@ def main():
         raise SystemExit("data.json não contém uma lista de jogos válida.")
 
     initialize_cache()
+    stale_finalized = reconcile_stale_results(data)
     window = match_window(data)
     if not window:
-        print("Sem jogos na janela pré-jogo/live: 0 pedidos API-Football.")
+        print("Sem jogos na janela pré-jogo/live.")
+        atomic_json(DATA_PATH, data)
         atomic_json(CACHE_PATH, cache)
+        print(json.dumps({
+            "date": TODAY,
+            "windowMatches": 0,
+            "staleFinalizedMatches": stale_finalized,
+            "dailyRequests": cache.get("dailyRequests", 0),
+            "dailyAutomationCap": AUTOMATION_DAILY_LIMIT,
+            "providerDailyLimit": 100,
+            "remainingSafetyMargin": max(0, 100 - int(cache.get("dailyRequests", 0))),
+            "requestCounts": cache.get("requestCounts", {}),
+        }, ensure_ascii=False))
         return
 
     fetch_schedules(window)
@@ -486,6 +628,7 @@ def main():
         "windowMatches": len(window),
         "lineupMatchesUpdated": lineup_updates,
         "liveMatchesUpdated": live_updates,
+        "staleFinalizedMatches": stale_finalized,
         "dailyRequests": cache.get("dailyRequests", 0),
         "dailyAutomationCap": AUTOMATION_DAILY_LIMIT,
         "providerDailyLimit": 100,
