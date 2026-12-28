@@ -25,6 +25,7 @@ UTC = dt.timezone.utc
 NOW = dt.datetime.now(UTC)
 TODAY = NOW.astimezone(LISBON).date().isoformat()
 MAX_CALLS_PER_DAY = 3
+MAX_CREDITS_PER_DAY = 6
 REGION = "eu"
 MARKETS = "h2h,totals"
 SUPPORTED = {
@@ -210,20 +211,44 @@ def run(data=None, cache=None, now=NOW, fetcher=fetch_odds):
     if len(cache["calls"]) >= MAX_CALLS_PER_DAY:
         print("The Odds API: limite de três chamadas diárias atingido; zero pedidos.")
         return data, cache
+    if int(cache.get("creditsUsed", 0) or 0) >= MAX_CREDITS_PER_DAY:
+        print("The Odds API: orçamento interno de seis créditos diários atingido; zero pedidos.")
+        return data, cache
 
     active = active_leagues(data)
     if not active:
         print("The Odds API: sem jogos das ligas acompanhadas hoje; zero pedidos.")
         return data, cache
 
-    already_called = {entry.get("league") for entry in cache["calls"]}
+    # Legacy successful calls did not record matchesUpdated. Permit exactly one
+    # recovery call for such a league; newly recorded calls (including zero matches)
+    # are not retried. The global three-call ceiling remains authoritative.
+    already_called = set()
+    for entry in cache["calls"]:
+        if not isinstance(entry, dict):
+            continue
+        league = entry.get("league")
+        if not league:
+            continue
+        if entry.get("status") != "success" or entry.get("recovery") or "matchesUpdated" in entry:
+            already_called.add(league)
     league_code = select_league(active, already_called, current_day)
     if not league_code:
         print("The Odds API: todas as ligas ativas de hoje já foram consultadas; zero pedidos.")
         return data, cache
 
     sport_key = SUPPORTED[league_code]
-    attempt = {"league": league_code, "sportKey": sport_key, "at": now.isoformat(), "status": "attempted"}
+    recovery = any(
+        isinstance(entry, dict)
+        and entry.get("league") == league_code
+        and entry.get("status") == "success"
+        and "matchesUpdated" not in entry
+        for entry in cache["calls"]
+    )
+    attempt = {
+        "league": league_code, "sportKey": sport_key, "at": now.isoformat(),
+        "status": "attempted", "recovery": recovery,
+    }
     # Persist the attempt before making the request, so retries cannot exceed the hard cap.
     cache["calls"].append(attempt)
     payload, headers = fetcher(sport_key)
@@ -251,6 +276,8 @@ def run(data=None, cache=None, now=NOW, fetcher=fetch_odds):
             match["odds"] = compact
             attached += 1
 
+    attempt["matchesUpdated"] = attached
+    attempt["eventsReturned"] = len(payload)
     data["oddsUpdatedAt"] = fetched_at
     data["oddsSource"] = "The Odds API"
     data["oddsToday"] = {
