@@ -44,7 +44,9 @@ function historyVenue(match,name,venue){
 }
 function applyModelContext(match,homeLambda,awayLambda){
  let lh=homeLambda,la=awayLambda;
- const notes=[],homeHistory=historyVenue(match,match.home,"home"),awayHistory=historyVenue(match,match.away,"away");
+ const notes=[];
+ if(!finite(lh)||!finite(la)||lh<=0||la<=0)return {lh,la,notes};
+ const homeHistory=historyVenue(match,match.home,"home"),awayHistory=historyVenue(match,match.away,"away");
  const homeN=homeHistory&&finite(homeHistory.matches)?homeHistory.matches:0;
  const awayN=awayHistory&&finite(awayHistory.matches)?awayHistory.matches:0;
  if(homeN>=HISTORY_MIN_MATCHES&&awayN>=HISTORY_MIN_MATCHES&&
@@ -306,9 +308,11 @@ function historicalFrequency(match,pick){
  if(pick.market==="Golos totais · O1.5"&&home&&away){
   const homeN=home.matches,awayN=away.matches;
   if(finite(homeN)&&finite(awayN)&&homeN>=HISTORY_MIN_MATCHES&&awayN>=HISTORY_MIN_MATCHES){
-   const successes=Number(home.over15Matches)+Number(away.over15Matches);
    const total=homeN+awayN;
-   if(Number.isFinite(successes))return make(successes,total,"Histórico Mais de 1,5 · amostra combinada casa/fora");
+   if(finite(home.over15Matches)&&finite(away.over15Matches)){
+    const successes=home.over15Matches+away.over15Matches;
+    return make(successes,total,"Histórico Mais de 1,5 · amostra combinada casa/fora");
+   }
   }
  }
  return null;
