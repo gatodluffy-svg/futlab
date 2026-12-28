@@ -264,7 +264,7 @@ def map_fixtures(window):
 
 
 def fetch_daily_injuries(data, window):
-    """Fetch one date-wide injuries snapshot per day, only in the T-40 pre-match window."""
+    """Fetch injuries for mapped FutLab fixtures only; one /injuries request per UTC day."""
     if cache.get("injuriesFetchedDate") == TODAY:
         return 0
     if int(cache.get("requestCounts", {}).get("injuries", 0) or 0) >= CATEGORY_LIMITS.get("injuries", 0):
@@ -272,21 +272,34 @@ def fetch_daily_injuries(data, window):
         return 0
 
     candidates = []
+    fixture_map = cache.get("fixtureMap") or {}
     for match, start, delta in window or []:
         if not (0 < delta <= LINEUP_LOOKAHEAD_SECONDS):
             continue
         day = local_date(match.get("date"))
-        if day:
-            candidates.append((start, day))
+        mapping = fixture_map.get(str(match.get("id"))) or {}
+        fixture_id = mapping.get("fixtureId")
+        if day and fixture_id is not None:
+            candidates.append((start, day, str(fixture_id)))
     if not candidates:
-        print("Sem jogos próximos para consultar ausências; zero pedidos API-Football.")
+        print("Sem IDs de jogos FutLab mapeados na janela T-40; zero pedidos API-Football.")
         return 0
 
-    _, query_date = min(candidates, key=lambda item: item[0])
+    _, query_date, _ = min(candidates, key=lambda item: item[0])
+    fixture_ids = []
+    for _, day, fixture_id in sorted(candidates, key=lambda item: item[0]):
+        if day == query_date and fixture_id not in fixture_ids:
+            fixture_ids.append(fixture_id)
+        if len(fixture_ids) >= 20:
+            break
+
+    if not fixture_ids:
+        print("Nenhum ID de fixture elegível para a consulta de ausências.")
+        return 0
     try:
         rows = request_json(
             "injuries",
-            {"date": query_date, "timezone": "Europe/Lisbon"},
+            {"ids": "-".join(fixture_ids), "timezone": "Europe/Lisbon"},
             bucket="injuries",
         )
     except BudgetExhausted as error:
@@ -303,7 +316,8 @@ def fetch_daily_injuries(data, window):
     count = sum(len(items) for items in cache["injuriesByFixture"].values())
     print(
         f"Ausências API-Football: {count} jogadores em "
-        f"{len(cache['injuriesByFixture'])} jogos · 1 consulta diária ({query_date})."
+        f"{len(cache['injuriesByFixture'])} jogos "
+        f"({len(fixture_ids)} fixtures FutLab) · 1 consulta diária."
     )
     return count
 
