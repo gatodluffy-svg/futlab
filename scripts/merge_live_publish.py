@@ -11,6 +11,7 @@ snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
 latest = json.loads(latest_path.read_text(encoding="utf-8"))
 latest_matches = {str(match.get("id")): match for match in latest.get("matches", [])}
 merged = 0
+final_results_merged = 0
 lineups_merged = 0
 
 for source in snapshot.get("matches", []):
@@ -24,6 +25,14 @@ for source in snapshot.get("matches", []):
         if source_stamp >= target_stamp:
             target["live"] = live
             merged += 1
+            if str(live.get("status") or "").upper() in {"FT", "AET", "PEN"}:
+                score_home = live.get("homeScore")
+                score_away = live.get("awayScore")
+                if score_home is not None and score_away is not None:
+                    target["status"] = "FINISHED"
+                    target["hg"] = int(score_home)
+                    target["ag"] = int(score_away)
+                    final_results_merged += 1
     if isinstance(source.get("lineups"), list):
         source_lineups_stamp = str(source.get("lineupsUpdatedAt") or "")
         target_lineups_stamp = str(target.get("lineupsUpdatedAt") or "")
@@ -39,4 +48,4 @@ if source_stamp >= latest_stamp and source_stamp:
     latest["liveSource"] = snapshot.get("liveSource", "API-Sports")
 
 latest_path.write_text(json.dumps(latest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-print(f"Live fields merged: {merged} matches; pre-match lineups merged: {lineups_merged} matches")
+print(f"Live fields merged: {merged} matches; final results confirmed: {final_results_merged}; pre-match lineups merged: {lineups_merged} matches")
