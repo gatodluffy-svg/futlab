@@ -83,6 +83,30 @@ function daysBetween(dateA,dateB){
  const a=Date.parse(dateA),b=Date.parse(dateB);
  return Number.isFinite(a)&&Number.isFinite(b)?Math.max(0,(a-b)/86400000):null;
 }
+function restDaysFromCalendar(match,team){
+ const rows=Array.isArray(g.FutLabCalendarMatches)?g.FutLabCalendarMatches:[];
+ const target=Date.parse(match&&match.date);
+ if(!Number.isFinite(target)||!team)return null;
+ let latest=null;
+ for(const previous of rows){
+  if(!previous||String(previous.id)===String(match.id))continue;
+  const kickoff=Date.parse(previous.date||"");
+  if(!Number.isFinite(kickoff)||kickoff>=target||![norm(previous.home),norm(previous.away)].includes(norm(team)))continue;
+  const status=String(previous.status||"").toUpperCase();
+  const liveStatus=String((previous.live||{}).status||"").toUpperCase();
+  const officialFinal=["FINISHED","AWARDED"].includes(status)||["FT","AET","PEN"].includes(liveStatus);
+  const homeScore=(previous.live||{}).homeScore??previous.hg,awayScore=(previous.live||{}).awayScore??previous.ag;
+  if(!officialFinal||homeScore===null||homeScore===undefined||awayScore===null||awayScore===undefined||
+     !Number.isFinite(Number(homeScore))||!Number.isFinite(Number(awayScore)))continue;
+  if(latest===null||kickoff>latest)latest=kickoff;
+ }
+ return latest===null?null:Math.max(0,(target-latest)/86400000);
+}
+function fatigueFactor(restDays){
+ return finite(restDays)&&restDays<4?clamp((4-restDays)*.005,0,.015):0;
+}
+g.FutLabRestDaysFromCalendar=restDaysFromCalendar;
+g.FutLabFatigueFactor=fatigueFactor;
 function statsModel(match,p){
  const h=getTeam(match.home),a=getTeam(match.away);
  if(!h||!a||!finite(h.xgFor)||!finite(a.xgFor)||!finite(h.xgAgainst)||!finite(a.xgAgainst)||(h.xgMatches||0)<3||(a.xgMatches||0)<3)return null;
@@ -147,13 +171,14 @@ function statsModel(match,p){
   rawH=clamp(rawH*(1+territoryShift),.15,4.2);
   rawA=clamp(rawA*(1-territoryShift),.15,4.2);
  }
- // Descanso muito desigual tem impacto pequeno e limitado; não substitui informação de minutos.
- const restHome=daysBetween(match.date,h.lastPlayed),restAway=daysBetween(match.date,a.lastPlayed);
- if(finite(restHome)&&finite(restAway)){
-  const restShift=clamp((restHome-restAway)*.006,-.018,.018);
-  rawH=clamp(rawH*(1+restShift),.15,4.2);
-  rawA=clamp(rawA*(1-restShift),.15,4.2);
- }
+ // Fadiga calculada com os jogos oficiais concluídos do data.json; fallback para lastPlayed PitchAPI se o calendário não tiver amostra.
+ const calendarRestHome=restDaysFromCalendar(match,match.home);
+ const calendarRestAway=restDaysFromCalendar(match,match.away);
+ const restHome=calendarRestHome!==null?calendarRestHome:daysBetween(match.date,h.lastPlayed);
+ const restAway=calendarRestAway!==null?calendarRestAway:daysBetween(match.date,a.lastPlayed);
+ const homeFatigue=fatigueFactor(restHome),awayFatigue=fatigueFactor(restAway);
+ if(homeFatigue>0)rawH=clamp(rawH*(1-homeFatigue),.15,4.2);
+ if(awayFatigue>0)rawA=clamp(rawA*(1-awayFatigue),.15,4.2);
  if(finite(h.formPointsWeighted)&&finite(a.formPointsWeighted)){
   const formShift=clamp((h.formPointsWeighted-a.formPointsWeighted)*.006,-.018,.018);
   rawH=clamp(rawH*(1+formShift),.15,4.2);
@@ -452,6 +477,15 @@ g.FutLabRefreshTop3=function(){
    window.FutLabModelContext=context;
    if(window.FutLabRefreshTop3)window.FutLabRefreshTop3();
    return context;
+  }).catch(()=>null);
+})();
+(function(){
+ window.FutLabCalendarDataPromise=fetch("data.json",{cache:"no-store"})
+  .then(r=>r.ok?r.json():null).then(data=>{
+   if(!data||!Array.isArray(data.matches))return null;
+   window.FutLabCalendarMatches=data.matches;
+   if(window.FutLabRefreshTop3)window.FutLabRefreshTop3();
+   return data.matches;
   }).catch(()=>null);
 })();
 

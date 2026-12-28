@@ -1,0 +1,52 @@
+name: Backfill único do histórico Supabase
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/supabase-backfill.yml"
+  workflow_dispatch:
+    inputs:
+      season:
+        description: "Época a preencher (tem de coincidir com data.json.currentSeason)"
+        required: true
+        default: "2026"
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: futlab-supabase-history
+  cancel-in-progress: false
+jobs:
+  backfill:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      SUPABASE_BACKFILL_SEASON: ${{ github.event_name == 'push' && '2026' || inputs.season }}
+    steps:
+      - name: Obter repositório
+        uses: actions/checkout@v4
+      - name: Validar credenciais e testes
+        run: |
+          python3 -m py_compile scripts/publish_finished_to_supabase.py
+          python3 -m unittest discover -s tests -p "test_supabase_history.py" -v
+          test -n "$SUPABASE_URL" || { echo "SUPABASE_URL em falta."; exit 1; }
+          test -n "$SUPABASE_SERVICE_ROLE_KEY" || { echo "SUPABASE_SERVICE_ROLE_KEY em falta."; exit 1; }
+          echo "Backfill pedido para a época $SUPABASE_BACKFILL_SEASON."
+      - name: Enviar todos os jogos concluídos da época atual em lotes idempotentes
+        run: python3 scripts/publish_finished_to_supabase.py
+      - name: Guardar estado do backfill
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add supabase-history-sync.json
+          if git diff --cached --quiet; then
+            echo "Estado do backfill já estava atualizado."
+            exit 0
+          fi
+          git commit -m "Backfill current-season Supabase match history"
+          git push origin HEAD:main

@@ -2,6 +2,7 @@
 import datetime
 import re
 import unicodedata
+from collections import defaultdict
 
 ACTIVE_LIVE_STATUSES = frozenset({"1H", "HT", "2H", "ET", "BT", "LIVE", "P", "SUSP", "INT"})
 
@@ -79,6 +80,29 @@ def with_calendar_names(rows, match, live_home, live_away):
     """Cópia das linhas com o nome da equipa tal como aparece no calendário."""
     names = {live_home: match.get("home"), live_away: match.get("away")}
     return [{**row, "team": names.get(row.get("team"), row.get("team"))} for row in rows or []]
+
+
+def normalize_injuries(rows):
+    """Agrupa ausências / dúvidas de /injuries por ID de fixture sem inventar campos."""
+    by_fixture = defaultdict(list)
+    for row in rows or []:
+        fixture_id = (row.get("fixture") or {}).get("id")
+        player = row.get("player") or {}
+        team = row.get("team") or {}
+        player_name = player.get("name") or row.get("playerName")
+        if fixture_id is None or not player_name:
+            continue
+        item = {
+            "playerId": player.get("id"),
+            "player": player_name,
+            "team": team.get("name"),
+            "type": player.get("type") or row.get("type"),
+            "reason": player.get("reason") or row.get("reason"),
+        }
+        by_fixture[str(fixture_id)].append({
+            key: value for key, value in item.items() if value is not None and value != ""
+        })
+    return dict(by_fixture)
 
 
 def _calendar_side(api_team_name, match, live_home, live_away):

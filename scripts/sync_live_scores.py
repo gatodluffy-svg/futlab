@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 try:
     from .live_utils import (
         LEAGUE_IDS, find_calendar_fixture, lineup_checkpoint,
-        normalize_fixture_details, same_team,
+        normalize_fixture_details, normalize_injuries, same_team,
     )
     from .api_quota import (
         AUTOMATION_DAILY_LIMIT, CATEGORY_LIMITS, LIVE_INTERVAL_SECONDS,
@@ -26,7 +26,7 @@ try:
 except ImportError:
     from live_utils import (
         LEAGUE_IDS, find_calendar_fixture, lineup_checkpoint,
-        normalize_fixture_details, same_team,
+        normalize_fixture_details, normalize_injuries, same_team,
     )
     from api_quota import (
         AUTOMATION_DAILY_LIMIT, CATEGORY_LIMITS, LIVE_INTERVAL_SECONDS,
@@ -93,6 +93,10 @@ def initialize_cache():
         cache["requestCounts"] = {}
         cache["scheduleByDate"] = {}
         cache["lineupChecks"] = {}
+        cache["injuriesByFixture"] = {}
+        cache["injuriesFetchedDate"] = None
+        cache["injuriesForDate"] = None
+        cache["injuriesFetchedAt"] = None
     else:
         # Migrate the old counters without resetting requests already spent today.
         if "dailyRequests" not in cache:
@@ -111,6 +115,10 @@ def initialize_cache():
     cache.setdefault("fixtureMap", {})
     cache.setdefault("fixtureStats", {})
     cache.setdefault("fixtureDetails", {})
+    cache.setdefault("injuriesByFixture", {})
+    cache.setdefault("injuriesFetchedDate", None)
+    cache.setdefault("injuriesForDate", None)
+    cache.setdefault("injuriesFetchedAt", None)
     cache.setdefault("requestCounts", {})
 
 
@@ -253,6 +261,93 @@ def map_fixtures(window):
     if maps_added:
         print(f"Correspondência Football-Data/API-Football: {maps_added} jogos.")
     return fixture_map
+
+
+def fetch_daily_injuries(data):
+    """Fetch one date-wide injuries snapshot per UTC day, respecting provider guidance."""
+    if cache.get("injuriesFetchedDate") == TODAY:
+        return 0
+    if int(cache.get("requestCounts", {}).get("injuries", 0) or 0) >= CATEGORY_LIMITS.get("injuries", 0):
+        print("Consulta diária de ausências já consumida; cache preservada.")
+        return 0
+
+    horizon = NOW + datetime.timedelta(days=7)
+    candidates = []
+    for match in data.get("matches") or []:
+        start = parse_dt(match.get("date"))
+        status = str(match.get("status") or "").upper()
+        live_status = str((match.get("live") or {}).get("status") or "").upper()
+        if not start or start < NOW or start > horizon:
+            continue
+        if status in {"FINISHED", "AWARDED", "CANCELLED", "POSTPONED"} or live_status in FINISHED_STATUSES:
+            continue
+        day = local_date(match.get("date"))
+        if day:
+            candidates.append((start, day))
+    if not candidates:
+        print("Sem jogos próximos para consultar ausências; zero pedidos API-Football.")
+        return 0
+
+    _, query_date = min(candidates, key=lambda item: item[0])
+    try:
+        rows = request_json(
+            "injuries",
+            {"date": query_date, "timezone": "Europe/Lisbon"},
+            bucket="injuries",
+        )
+    except BudgetExhausted as error:
+        print("Consulta de ausências adiada:", error)
+        return 0
+    except Exception as error:
+        print("Falha ao consultar ausências API-Football:", str(error)[:180])
+        return 0
+
+    cache["injuriesByFixture"] = normalize_injuries(rows)
+    cache["injuriesFetchedDate"] = TODAY
+    cache["injuriesForDate"] = query_date
+    cache["injuriesFetchedAt"] = NOW.isoformat()
+    count = sum(len(items) for items in cache["injuriesByFixture"].values())
+    print(
+        f"Ausências API-Football: {count} jogadores em "
+        f"{len(cache['injuriesByFixture'])} jogos · 1 consulta diária ({query_date})."
+    )
+    return count
+
+
+def attach_cached_injuries(data):
+    """Attach the cached date-wide injury snapshot when a fixture has been mapped."""
+    query_date = cache.get("injuriesForDate")
+    fetched_at = cache.get("injuriesFetchedAt")
+    if not query_date or not fetched_at:
+        return 0
+    attached = 0
+    fixture_map = cache.get("fixtureMap") or {}
+    injuries = cache.get("injuriesByFixture") or {}
+    for match in data.get("matches") or []:
+        if local_date(match.get("date")) != query_date:
+            continue
+        mapping = fixture_map.get(str(match.get("id"))) or {}
+        fixture_id = mapping.get("fixtureId") or (match.get("live") or {}).get("fixtureId")
+        if fixture_id is None:
+            continue
+        match["absences"] = injuries.get(str(fixture_id), [])
+        match["absencesUpdatedAt"] = fetched_at
+        match["absencesSource"] = "API-Football"
+        attached += 1
+
+    all_absences = []
+    for match in data.get("matches") or []:
+        for absence in match.get("absences") or []:
+            all_absences.append({
+                "matchId": str(match.get("id")),
+                "home": match.get("home"),
+                "away": match.get("away"),
+                **absence,
+            })
+    data["absences"] = all_absences
+    data["hasAbsenceData"] = bool(all_absences)
+    data["absencesUpdatedAt"] = fetched_at
+    return attached
 
 
 def merge_lineups(existing, new_rows):
@@ -626,8 +721,10 @@ def main():
 
     initialize_cache()
     stale_finalized = reconcile_stale_results(data)
+    injuries_updated = fetch_daily_injuries(data)
     window = match_window(data)
     if not window:
+        attach_cached_injuries(data)
         print("Sem jogos na janela pré-jogo/live.")
         atomic_json(DATA_PATH, data)
         atomic_json(CACHE_PATH, cache)
@@ -635,6 +732,7 @@ def main():
             "date": TODAY,
             "windowMatches": 0,
             "staleFinalizedMatches": stale_finalized,
+            "injuryRecordsFetched": injuries_updated,
             "dailyRequests": cache.get("dailyRequests", 0),
             "dailyAutomationCap": AUTOMATION_DAILY_LIMIT,
             "providerDailyLimit": 100,
@@ -645,8 +743,10 @@ def main():
 
     fetch_schedules(window)
     map_fixtures(window)
+    attach_cached_injuries(data)
     lineup_updates = fetch_pre_match_lineups(window, data)
     live_updates = poll_live_fixtures(window, data)
+    attach_cached_injuries(data)
 
     atomic_json(DATA_PATH, data)
     atomic_json(CACHE_PATH, cache)
@@ -656,6 +756,7 @@ def main():
         "lineupMatchesUpdated": lineup_updates,
         "liveMatchesUpdated": live_updates,
         "staleFinalizedMatches": stale_finalized,
+        "injuryRecordsFetched": injuries_updated,
         "dailyRequests": cache.get("dailyRequests", 0),
         "dailyAutomationCap": AUTOMATION_DAILY_LIMIT,
         "providerDailyLimit": 100,

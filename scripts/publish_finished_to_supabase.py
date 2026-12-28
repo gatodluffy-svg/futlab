@@ -20,6 +20,7 @@ STATE_PATH = Path("supabase-history-sync.json")
 LOOKBACK = dt.timedelta(days=3)
 STATE_RETENTION = dt.timedelta(days=14)
 BATCH_SIZE = 50
+MAX_BACKFILL_ROWS = 2000
 UTC = dt.timezone.utc
 
 
@@ -124,29 +125,57 @@ def atomic_write(path, data):
             os.unlink(temp)
 
 
-def run(data, state, now, url, service_key):
+def run(data, state, now, url, service_key, backfill_season=None):
     if not url or not service_key:
         return 0, state, "SUPABASE_SERVICE_ROLE_KEY em falta; não foi feita escrita pública insegura."
 
     state = state if isinstance(state, dict) else {}
     sent = state.setdefault("sent", {})
-    cutoff = now - LOOKBACK
-    pending = []
-    fingerprints = {}
-    eligible_count = 0
+    backfilled = state.setdefault("backfilledSeasons", {})
+    season_start = None
+    season_key = None
+    if backfill_season is not None:
+        try:
+            season = int(backfill_season)
+            current_season = int(data.get("currentSeason"))
+        except (TypeError, ValueError):
+            raise ValueError("Backfill requer uma época numérica e data.json.currentSeason válido.")
+        if season != current_season:
+            raise ValueError(
+                f"Backfill bloqueado: época pedida {season} difere de data.json.currentSeason {current_season}."
+            )
+        season_key = str(season)
+        if backfilled.get(season_key):
+            return 0, state, f"Backfill da época {season} já concluído; nenhuma escrita repetida."
+        season_start = dt.datetime(season, 7, 1, tzinfo=UTC)
+    else:
+        cutoff = now - LOOKBACK
 
+    pending = []
+    eligible_count = 0
     for match in data.get("matches") or []:
         kickoff = parse_dt(match.get("date"))
-        if not kickoff or kickoff < cutoff or kickoff > now or not finished(match):
+        if not kickoff or kickoff > now or not finished(match):
             continue
-        eligible_count += 1
+        if season_start is not None:
+            if kickoff < season_start:
+                continue
+        elif kickoff < cutoff:
+            continue
         row = history_row(match)
         match_id = row["match_id"]
+        if not match_id or match_id == "None":
+            continue
+        eligible_count += 1
         digest = fingerprint(row)
-        fingerprints[match_id] = {"fingerprint": digest, "kickoff": kickoff.isoformat()}
         old = sent.get(match_id) or {}
         if old.get("fingerprint") != digest:
             pending.append((match_id, digest, row, kickoff))
+
+    if season_start is not None and eligible_count > MAX_BACKFILL_ROWS:
+        raise RuntimeError(
+            f"Backfill travado por segurança: {eligible_count} jogos excede o limite {MAX_BACKFILL_ROWS}."
+        )
 
     # Drop only tiny hash metadata older than the retention window; actual records stay in Supabase.
     sent = {
@@ -164,9 +193,18 @@ def run(data, state, now, url, service_key):
 
     state["sent"] = sent
     state["lastSuccessfulSyncAt"] = now.isoformat()
+    if season_key is not None:
+        backfilled[season_key] = {
+            "completedAt": now.isoformat(),
+            "eligibleMatches": eligible_count,
+            "upsertedMatches": published,
+        }
+        scope = f"época {season_key}"
+    else:
+        scope = "últimos 3 dias"
     return published, state, (
         f"{published} registos finais enviados/atualizados na Supabase; "
-        f"{eligible_count} jogos elegíveis nos últimos 3 dias; "
+        f"{eligible_count} jogos elegíveis em {scope}; "
         f"{len(pending)} registos novos ou alterados."
     )
 
@@ -189,7 +227,8 @@ def main():
             print("Supabase não configurada; nenhuma escrita efetuada.")
         return
     now = dt.datetime.now(UTC)
-    published, state, message = run(data, state, now, url, service_key)
+    backfill_season = os.environ.get("SUPABASE_BACKFILL_SEASON", "").strip() or None
+    published, state, message = run(data, state, now, url, service_key, backfill_season=backfill_season)
     atomic_write(STATE_PATH, state)
     print(message)
 

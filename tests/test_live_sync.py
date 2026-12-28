@@ -1,11 +1,13 @@
 import unittest
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts.live_utils import find_calendar_fixture, in_match_window, lineup_checkpoint, mark_missing_live_matches, normalize_fixture_details, same_team, store_fixture_stats, with_calendar_names
+from scripts.live_utils import find_calendar_fixture, in_match_window, lineup_checkpoint, mark_missing_live_matches, normalize_fixture_details, normalize_injuries, same_team, store_fixture_stats, with_calendar_names
 from merge_live import merge_live_data
 from scripts.merge_live_publish import merge_live_payload
+from scripts import sync_live_scores as live_sync
 from scripts.sync_live_scores import needs_stale_reconciliation
 from build_app_data import build_app_data
 
@@ -177,7 +179,7 @@ class LiveStateTests(unittest.TestCase):
 
 from scripts.api_quota import (
     PROVIDER_DAILY_LIMIT, AUTOMATION_DAILY_LIMIT, LIVE_FIXTURE_REQUESTS,
-    LINEUP_REQUESTS, SCHEDULE_REQUESTS, TEST_REQUESTS, MAX_DAILY_REQUESTS,
+    LINEUP_REQUESTS, SCHEDULE_REQUESTS, TEST_REQUESTS, INJURIES_REQUESTS, MAX_DAILY_REQUESTS,
     REQUESTS_HEADROOM, LIVE_INTERVAL_SECONDS,
 )
 
@@ -189,7 +191,8 @@ class ApiQuotaTests(unittest.TestCase):
         self.assertEqual(LINEUP_REQUESTS, 35)
         self.assertEqual(SCHEDULE_REQUESTS, 2)
         self.assertEqual(TEST_REQUESTS, 1)
-        self.assertEqual(MAX_DAILY_REQUESTS, 88)
+        self.assertEqual(INJURIES_REQUESTS, 1)
+        self.assertEqual(MAX_DAILY_REQUESTS, 89)
         self.assertEqual(REQUESTS_HEADROOM, 10)
         self.assertEqual(LIVE_INTERVAL_SECONDS, 300)
         self.assertLessEqual(MAX_DAILY_REQUESTS, AUTOMATION_DAILY_LIMIT)
@@ -198,6 +201,57 @@ class ApiQuotaTests(unittest.TestCase):
 
 
 class LiveMergeTests(unittest.TestCase):
+
+class InjuriesIntegrationTests(unittest.TestCase):
+    def test_normalize_injuries_groups_by_fixture_and_keeps_real_fields(self):
+        grouped = normalize_injuries([
+            {"fixture": {"id": 101}, "player": {"id": 7, "name": "Player One", "type": "Missing Fixture", "reason": "Knee injury"}, "team": {"name": "FC Porto"}},
+            {"fixture": {"id": 101}, "player": {"id": 8, "name": "Player Two", "type": "Questionable", "reason": "Muscle issue"}, "team": {"name": "FC Porto"}},
+            {"fixture": {"id": 102}, "player": {"id": 9}, "team": {"name": "CD Nacional"}},
+            {"fixture": {"id": 103}, "player": {"name": "No Fixture ID"}},
+        ])
+        self.assertEqual(len(grouped["101"]), 2)
+        self.assertEqual(grouped["101"][0]["reason"], "Knee injury")
+        self.assertEqual(grouped["101"][1]["type"], "Questionable")
+        self.assertNotIn("102", grouped)
+        self.assertNotIn("103", grouped)
+
+    def test_daily_injuries_queries_once_per_day_and_attaches_only_mapped_fixtures(self):
+        import datetime
+        now = datetime.datetime(2026, 12, 28, 12, 0, tzinfo=datetime.timezone.utc)
+        old_now, old_today, old_cache = live_sync.NOW, live_sync.TODAY, live_sync.cache
+        try:
+            live_sync.NOW = now
+            live_sync.TODAY = "2026-12-28"
+            live_sync.cache = {
+                "requestCounts": {"injuries": 0},
+                "dailyRequests": 0,
+                "fixtureMap": {"m1": {"fixtureId": 101}},
+                "injuriesByFixture": {},
+            }
+            data = {"matches": [
+                {"id": "m1", "date": "2026-12-28T15:00:00Z", "status": "TIMED"},
+                {"id": "m2", "date": "2026-12-28T17:00:00Z", "status": "TIMED"},
+            ]}
+            response = [{
+                "fixture": {"id": 101},
+                "player": {"id": 7, "name": "Player One", "type": "Missing Fixture", "reason": "Knee injury"},
+                "team": {"name": "FC Porto"},
+            }]
+            with patch.object(live_sync, "request_json", return_value=response) as request:
+                count = live_sync.fetch_daily_injuries(data)
+                self.assertEqual(count, 1)
+                request.assert_called_once_with("injuries", {"date": "2026-12-28", "timezone": "Europe/Lisbon"}, bucket="injuries")
+            self.assertEqual(live_sync.attach_cached_injuries(data), 1)
+            self.assertEqual(data["matches"][0]["absences"][0]["player"], "Player One")
+            self.assertIsNone(data["matches"][1].get("absences"))
+            self.assertTrue(data["hasAbsenceData"])
+            with patch.object(live_sync, "request_json") as request:
+                self.assertEqual(live_sync.fetch_daily_injuries(data), 0)
+                request.assert_not_called()
+        finally:
+            live_sync.NOW, live_sync.TODAY, live_sync.cache = old_now, old_today, old_cache
+
     def test_preserves_live_score_and_official_result_in_new_calendar(self):
         target = {"matches": [{"id": "42", "hg": 2, "ag": 1}]}
         source = {
@@ -261,6 +315,27 @@ class OddsMergeTests(unittest.TestCase):
 
 
 class LineupMergeTests(unittest.TestCase):
+
+    def test_preserves_absences_across_calendar_refresh(self):
+        target = {"matches": [{"id": "42", "status": "TIMED"}]}
+        source = {"matches": [{
+            "id": "42", "absencesUpdatedAt": "2026-12-27T17:20:00+00:00",
+            "absencesSource": "API-Football",
+            "absences": [{"player": "Player One", "reason": "Injury"}],
+        }]}
+        merge_live_data(target, source)
+        self.assertEqual(target["matches"][0]["absences"][0]["player"], "Player One")
+
+    def test_preserves_absences_in_live_publish_merge(self):
+        snapshot = {"matches": [{
+            "id": "42", "absencesUpdatedAt": "2026-12-27T17:20:00+00:00",
+            "absencesSource": "API-Football",
+            "absences": [{"player": "Player One", "reason": "Injury"}],
+        }]}
+        latest = {"matches": [{"id": "42", "status": "TIMED"}]}
+        merge_live_payload(snapshot, latest)
+        self.assertEqual(latest["matches"][0]["absences"][0]["player"], "Player One")
+
     def test_preserves_new_pre_match_lineups_across_calendar_refresh(self):
         target = {"matches": [{"id": "42", "status": "TIMED"}]}
         source = {"matches": [{

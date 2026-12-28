@@ -102,3 +102,22 @@ assert.ok(weatherPicks.some(x => x.reason.includes("Open-Meteo:")), "Open-Meteo 
 global.FutLabModelContext.weather["ctx-1"].updatedAt = new Date(Date.now() - 72 * 3600000).toISOString();
 const staleWeatherPicks = window.FutLabTop3(contextMatch, { ...input, lh: 2.1, la: 2.0, probs: [34, 33, 33] }, false);
 assert.ok(staleWeatherPicks.every(x => !x.reason.includes("Open-Meteo:")), "meteorologia antiga não afecta as previsões");
+
+
+// Rest is calculated from official finished fixtures already present in data.json.
+global.FutLabCalendarMatches = [
+  { id: "prev-home", date: "2026-12-29T10:00:00Z", home: "Casa Teste", away: "Outro", status: "FINISHED", hg: 1, ag: 0 },
+  { id: "prev-away", date: "2026-12-27T20:00:00Z", home: "Outro", away: "Fora Teste", status: "FINISHED", hg: 0, ag: 1 },
+  { id: "not-final", date: "2026-12-31T10:00:00Z", home: "Casa Teste", away: "Outro", status: "SCHEDULED", hg: null, ag: null }
+];
+assert.ok(Math.abs(window.FutLabRestDaysFromCalendar(
+  { id: "rest-test", date: "2027-01-01T20:00:00Z" }, "Casa Teste"
+) - 3.4166667) < 0.001, "descanso casa vem do último jogo oficial concluído");
+assert.ok(Math.abs(window.FutLabRestDaysFromCalendar(
+  { id: "rest-test", date: "2027-01-01T20:00:00Z" }, "Fora Teste"
+) - 5) < 0.001, "descanso fora usa a partida oficial anterior da equipa visitante");
+assert.equal(window.FutLabFatigueFactor(4), 0, "quatro dias completos não geram penalização");
+assert.equal(window.FutLabFatigueFactor(3), 0.005, "três dias geram ajuste pequeno de 0,5%");
+assert.equal(window.FutLabFatigueFactor(0), 0.015, "penalização de fadiga tem limite de 1,5%");
+assert.equal(window.FutLabFatigueFactor(null), 0, "sem histórico não inventa fadiga");
+global.FutLabCalendarMatches = [];

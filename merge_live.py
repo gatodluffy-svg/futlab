@@ -27,6 +27,12 @@ def merge_live_data(target, source):
         for match in source.get("matches", [])
         if isinstance(match, dict) and match.get("id") is not None and isinstance(match.get("odds"), dict)
     }
+
+    absences = {
+        str(match.get("id")): match
+        for match in source.get("matches", [])
+        if isinstance(match, dict) and match.get("id") is not None and match.get("absencesUpdatedAt")
+    }
     updated = 0
     lineups_updated = 0
     for match in target.get("matches", []):
@@ -53,9 +59,25 @@ def merge_live_data(target, source):
             target_stamp = str(old_odds.get("updatedAt") or "")
             if not old_odds or (source_stamp and source_stamp >= target_stamp):
                 match["odds"] = new_odds
+
+        new_absences = absences.get(str(match.get("id")))
+        if new_absences:
+            source_stamp = str(new_absences.get("absencesUpdatedAt") or "")
+            target_stamp = str(match.get("absencesUpdatedAt") or "")
+            if source_stamp and source_stamp >= target_stamp:
+                match["absences"] = new_absences.get("absences") or []
+                match["absencesUpdatedAt"] = source_stamp
+                match["absencesSource"] = new_absences.get("absencesSource", "API-Football")
     for key in ("liveUpdatedAt", "liveSource", "apiSportsLiveCache"):
         if key in source:
             target[key] = source[key]
+
+    source_absences_stamp = str(source.get("absencesUpdatedAt") or "")
+    target_absences_stamp = str(target.get("absencesUpdatedAt") or "")
+    if source_absences_stamp and source_absences_stamp >= target_absences_stamp:
+        for key in ("absences", "hasAbsenceData", "absencesUpdatedAt"):
+            if key in source:
+                target[key] = source[key]
     source_odds_stamp = str(source.get("oddsUpdatedAt") or "")
     target_odds_stamp = str(target.get("oddsUpdatedAt") or "")
     if source_odds_stamp and source_odds_stamp >= target_odds_stamp:
