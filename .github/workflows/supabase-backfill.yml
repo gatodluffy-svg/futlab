@@ -12,6 +12,11 @@ on:
         required: true
         default: "2026"
         type: string
+      force:
+        description: "Voltar a enviar todos os jogos, mesmo que já constem do estado local"
+        required: true
+        default: false
+        type: boolean
 permissions:
   contents: write
 concurrency:
@@ -27,6 +32,7 @@ jobs:
       SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       SUPABASE_BACKFILL_SEASON: ${{ github.event_name == 'push' && '2026' || inputs.season }}
+      SUPABASE_BACKFILL_FORCE: ${{ github.event_name == 'push' && '1' || (inputs.force && '1' || '0') }}
     steps:
       - name: Obter repositório
         uses: actions/checkout@v4
