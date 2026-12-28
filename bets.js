@@ -350,7 +350,18 @@ function top3(match,p,remember=true){
  const model=statsModel(match,p),probs=model?model.probs:base;
  let lh=model?model.lh:Number(p.lh||0),la=model?model.la:Number(p.la||0);
  let contextNotes=model?model.contextNotes:[];
- if(!model){const adjusted=applyModelContext(match,lh,la);lh=adjusted.lh;la=adjusted.la;contextNotes=adjusted.notes;}
+ if(!model){
+  const adjusted=applyModelContext(match,lh,la);lh=adjusted.lh;la=adjusted.la;contextNotes=adjusted.notes;
+  // Fallback: mantém as probabilidades 1X2 base, mas ajusta as lambdas de golos pelo descanso real.
+  const fallbackHome=getTeam(match.home),fallbackAway=getTeam(match.away);
+  const calendarHome=restDaysFromCalendar(match,match.home),calendarAway=restDaysFromCalendar(match,match.away);
+  const restHome=calendarHome!==null?calendarHome:daysBetween(match.date,fallbackHome&&fallbackHome.lastPlayed);
+  const restAway=calendarAway!==null?calendarAway:daysBetween(match.date,fallbackAway&&fallbackAway.lastPlayed);
+  const fatigueHome=fatigueFactor(restHome),fatigueAway=fatigueFactor(restAway);
+  if(finite(lh)&&lh>0&&fatigueHome>0)lh=clamp(lh*(1-fatigueHome),.15,4.2);
+  if(finite(la)&&la>0&&fatigueAway>0)la=clamp(la*(1-fatigueAway),.15,4.2);
+  if(fatigueHome>0||fatigueAway>0)contextNotes.push("Fadiga: ajuste limitado de "+(fatigueHome*100).toFixed(1)+"% casa e "+(fatigueAway*100).toFixed(1)+"% fora.");
+ }
  const home=match.home,away=match.away,h=model?.h||getTeam(home),a=model?.a||getTeam(away);
  const context=model?"PitchAPI foi incorporada com ponderação limitada ("+Math.round(model.weight*100)+"%); ":"";
  const restText=(label,value)=>finite(value)?label+" descanso observado: "+value.toFixed(1)+" dias":"descanso indisponível";
