@@ -53,7 +53,7 @@ class SupabaseHistoryTests(unittest.TestCase):
         )
         self.assertEqual(count, 0)
         self.assertIs(next_state, state)
-        self.assertIn("service key", message)
+        self.assertIn("SUPABASE_SERVICE_ROLE_KEY", message)
 
     def test_recent_finished_matches_are_upserted_once_by_fingerprint(self):
         state = {"sent": {}}
