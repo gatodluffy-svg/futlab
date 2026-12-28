@@ -22,6 +22,11 @@ def merge_live_data(target, source):
         for match in source.get("matches", [])
         if isinstance(match, dict) and match.get("id") is not None and isinstance(match.get("lineups"), list)
     }
+    odds = {
+        str(match.get("id")): match
+        for match in source.get("matches", [])
+        if isinstance(match, dict) and match.get("id") is not None and isinstance(match.get("odds"), dict)
+    }
     updated = 0
     lineups_updated = 0
     for match in target.get("matches", []):
@@ -40,9 +45,23 @@ def merge_live_data(target, source):
                 match["lineups"] = new_lineups["lineups"]
                 match["lineupsUpdatedAt"] = source_stamp
                 lineups_updated += 1
+        new_odds_match = odds.get(str(match.get("id")))
+        if new_odds_match:
+            new_odds = new_odds_match["odds"]
+            old_odds = match.get("odds") or {}
+            source_stamp = str(new_odds.get("updatedAt") or "")
+            target_stamp = str(old_odds.get("updatedAt") or "")
+            if not old_odds or (source_stamp and source_stamp >= target_stamp):
+                match["odds"] = new_odds
     for key in ("liveUpdatedAt", "liveSource", "apiSportsLiveCache"):
         if key in source:
             target[key] = source[key]
+    source_odds_stamp = str(source.get("oddsUpdatedAt") or "")
+    target_odds_stamp = str(target.get("oddsUpdatedAt") or "")
+    if source_odds_stamp and source_odds_stamp >= target_odds_stamp:
+        for key in ("oddsUpdatedAt", "oddsSource", "oddsToday"):
+            if key in source:
+                target[key] = source[key]
     return updated, lineups_updated
 
 
