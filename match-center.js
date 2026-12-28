@@ -43,12 +43,15 @@ function pitch(parent,rows){if(!rows||!rows.length){parent.append(el("p","mc-mut
 function teamKey(value){let key=String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\b(?:football club|soccer club|fc|afc|cf|sc|ac|cd|cs|cp|club|clube|de|da|do|the)\b/g," ").replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");const aliases={"sporting portugal":"sporting","sporting":"sporting","sporting braga":"braga","santa clara":"santa clara","estrela amadora":"estrela amadora","manchester united":"manchester united","atletico madrid":"atletico madrid","inter milan":"inter"};return aliases[key]||key;}
 function teamIs(a,b){const x=teamKey(a),y=teamKey(b);return !!x&&!!y&&(x===y||(x.length>4&&y.length>4&&(x.includes(y)||y.includes(x))));}
 function finishedMatch(row){return ["FINISHED","AWARDED"].includes(String(row.status||"").toUpperCase())||["FT","AET","PEN"].includes(String((row.live||{}).status||"").toUpperCase());}
-function teamForm(data,match,name){
- const cutoff=Date.parse(match.date),history=(data.matches||[]).filter(row=>{
+function teamForm(data,match,name,venue){
+ const cutoff=Date.parse(match.date),all=(data.matches||[]).filter(row=>{
   if(String(row.id)===String(match.id)||row.league!==match.league||!finishedMatch(row))return false;
   const stamp=Date.parse(row.date);if(!Number.isFinite(stamp)||stamp>=cutoff)return false;
   return teamIs(row.home,name)||teamIs(row.away,name);
- }).sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).slice(0,10);
+ }).sort((a,b)=>Date.parse(b.date)-Date.parse(a.date));
+ const venueRows=all.filter(row=>venue==="home"?teamIs(row.home,name):teamIs(row.away,name));
+ const source=venueRows.length>=3?venueRows:all;
+ const history=source.slice(0,10);
  let gf=0,ga=0,sot=0,sotN=0;
  for(const row of history){
   const home=teamIs(row.home,name),forGoals=home?row.hg:row.ag,against=home?row.ag:row.hg;
@@ -59,7 +62,7 @@ function teamForm(data,match,name){
   if(stat&&stat.shotsOnTarget!=null&&Number.isFinite(Number(stat.shotsOnTarget))){sot+=Number(stat.shotsOnTarget);sotN++;}
  }
  const n=history.length;
- return {n,gf:n?gf/n:null,ga:n?ga/n:null,sot:sotN?sot/sotN:null,sotN};
+ return {n,gf:n?gf/n:null,ga:n?ga/n:null,sot:sotN?sot/sotN:null,sotN,venueMatches:venueRows.length,usingVenue:venueRows.length>=3};
 }
 function leagueGoalBaseline(data,match){
  const rows=(data.matches||[]).filter(row=>row.league===match.league&&finishedMatch(row)&&Date.parse(row.date)<Date.parse(match.date)&&Number.isFinite(Number(row.hg))&&Number.isFinite(Number(row.ag))).sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).slice(0,60);
@@ -68,11 +71,28 @@ function leagueGoalBaseline(data,match){
 }
 function pois(lambda,max=10){const p=[Math.exp(-lambda)];for(let i=1;i<=max;i++)p[i]=p[i-1]*lambda/i;const sum=p.reduce((a,b)=>a+b,0);return p.map(x=>x/sum);}
 function formModel(data,match){
- const h=teamForm(data,match,match.home),a=teamForm(data,match,match.away),base=leagueGoalBaseline(data,match);
+ const h=teamForm(data,match,match.home,"home"),a=teamForm(data,match,match.away,"away"),base=leagueGoalBaseline(data,match);
  if(h.n<3||a.n<3||h.gf==null||a.gf==null)return {ready:false,h,a};
  let lh=.55*((h.gf+(a.ga??base.home))/2)+.45*base.home;
  let la=.55*((a.gf+(h.ga??base.away))/2)+.45*base.away;
  lh=Math.max(.15,Math.min(4.2,lh));la=Math.max(.15,Math.min(4.2,la));
+ const context=data.modelContext||{},historyHome=context.teams&&context.teams[match.league+"|"+match.home]&&context.teams[match.league+"|"+match.home].home,historyAway=context.teams&&context.teams[match.league+"|"+match.away]&&context.teams[match.league+"|"+match.away].away,leagueContext=context.leagueAverages&&context.leagueAverages[match.league];
+ if(historyHome&&historyAway&&leagueContext&&historyHome.shotsOnTargetForSamples>=3&&historyAway.shotsOnTargetForSamples>=3){
+  const lhStats=leagueContext.home||{},laStats=leagueContext.away||{},hFor=historyHome.avgShotsOnTargetFor,aAgainst=historyAway.avgShotsOnTargetAgainst,aFor=historyAway.avgShotsOnTargetFor,hAgainst=historyHome.avgShotsOnTargetAgainst;
+  if([hFor,aAgainst,aFor,hAgainst,lhStats.avgSotFor,lhStats.avgSotAgainst,laStats.avgSotFor,laStats.avgSotAgainst].every(v=>Number.isFinite(Number(v))&&Number(v)>0)){
+   const weight=Math.min(historyHome.shotsOnTargetForSamples/5,historyAway.shotsOnTargetForSamples/5,1);
+   const homeAdj=Math.max(-.02,Math.min(.02,((hFor/lhStats.avgSotFor+aAgainst/laStats.avgSotAgainst)/2-1)*.012*weight));
+   const awayAdj=Math.max(-.02,Math.min(.02,((aFor/laStats.avgSotFor+hAgainst/lhStats.avgSotAgainst)/2-1)*.012*weight));
+   lh=Math.max(.15,Math.min(4.2,lh*(1+homeAdj)));
+   la=Math.max(.15,Math.min(4.2,la*(1+awayAdj)));
+  }
+ }
+ const weather=context.weather&&context.weather[String(match.id)];
+ if(weather&&weather.updatedAt&&Date.now()-Date.parse(weather.updatedAt)<48*36e5){
+  const rain=Number(weather.precipitationMm)||0,rainChance=Number(weather.precipitationProbability)||0,wind=Number(weather.windSpeedKmh)||0;
+  let penalty=0;if(rainChance>=70&&rain>=1.5)penalty+=.01;if(wind>=45)penalty+=.01;if([65,75,82,86,95,96,99].includes(Number(weather.weatherCode)))penalty+=.01;
+  if(penalty){const factor=1-Math.min(penalty,.03);lh=Math.max(.15,lh*factor);la=Math.max(.15,la*factor);}
+ }
  const ph=pois(lh),pa=pois(la);let home=0,draw=0,away=0,over=0;
  for(let i=0;i<ph.length;i++)for(let j=0;j<pa.length;j++){const v=ph[i]*pa[j];if(i>j)home+=v;else if(i===j)draw+=v;else away+=v;if(i+j>2)over+=v;}
  return {ready:true,h,a,lh,la,probs:{home,draw,away,over,under:1-over}};
@@ -141,6 +161,9 @@ function valueCard(wrap,match,data){
   (lineup.homeCount===11&&lineup.awayCount===11
    ?"Onze disponível: 11/11 em cada equipa; histórico individual insuficiente para ajustar a previsão."
    :"Onzes ainda incompletos/indisponíveis; sem ajuste de titulares.");
+ const context=data.modelContext||{},historyHome=context.teams&&context.teams[match.league+"|"+match.home]&&context.teams[match.league+"|"+match.home].home,historyAway=context.teams&&context.teams[match.league+"|"+match.away]&&context.teams[match.league+"|"+match.away].away,weather=context.weather&&context.weather[String(match.id)];
+ if(historyHome&&historyAway)card.append(el("p","mc-value-note","Histórico Supabase: "+match.home+" em casa ("+historyHome.matches+" jogos; "+(historyHome.shotsOnTargetForSamples||0)+" com remates à baliza) · "+match.away+" fora ("+historyAway.matches+" jogos; "+(historyAway.shotsOnTargetForSamples||0)+" com remates à baliza)."));
+ if(weather)card.append(el("p","mc-value-note","Meteorologia prevista em "+weather.city+": "+(weather.temperatureC==null?"—":weather.temperatureC.toFixed(1)+" °C")+" · chuva "+(weather.precipitationProbability==null?"—":weather.precipitationProbability+"%")+" · vento "+(weather.windSpeedKmh==null?"—":weather.windSpeedKmh.toFixed(0)+" km/h")+" · "+(weather.description||"Open-Meteo")+"."));
  let probs={...model.probs};if(lineup.usable){probs=formModel(data,match).probs;const p= Math.max(-.03,Math.min(.03,lineup.modifier));probs.home=Math.max(0,Math.min(1,probs.home*(1+p)));probs.away=Math.max(0,Math.min(1,probs.away*(1-p)));const total=probs.home+probs.draw+probs.away;probs.home/=total;probs.draw/=total;probs.away/=total;}
  const market1=marketOdds(odds,"h2h",match),market25=marketOdds(odds,"totals",match);
  const rows=[
@@ -178,7 +201,7 @@ function valueCard(wrap,match,data){
 
 function render(m,data){styles();const hero=document.querySelector(".hero");if(!hero)return;document.getElementById(ID)?.remove();const wrap=el("div","mc-wrap");wrap.id=ID;const live=m.live||{},info=state(live,Date.now(),m.status),score=el("section","mc-card"),top=el("div","mc-score");top.append(el("span","mc-live "+(info.mode==="break"?"mc-break":info.mode==="final"?"mc-final":""),info.label),el("span","mc-clock",info.clock));score.append(top);const teams=el("div","mc-teams"),finished=["FINISHED","AWARDED"].includes(String(m.status||"").toUpperCase())||["FT","AET","PEN"].includes(String(live.status||"").toUpperCase()),hs=info.autoFinal?null:finished?(m.hg??live.homeScore): (live.homeScore??m.hg),as=info.autoFinal?null:finished?(m.ag??live.awayScore):(live.awayScore??m.ag);teams.append(el("div","mc-team",m.home),el("div","mc-scoreline",hs!=null&&as!=null?hs+" – "+as:"vs"),el("div","mc-team",m.away));score.append(teams,el("p","mc-meta",info.autoFinal?"Final automático após 2h30 sem feed atualizado · resultado ainda não confirmado pela fonte.":"Feed "+(live.updatedAt?new Date(live.updatedAt).toLocaleTimeString("pt-PT",{hour:"2-digit",minute:"2-digit"}):"sem hora confirmada")+" · relógio indicativo entre sincronizações."));wrap.append(score);const ev=el("section","mc-card");ev.append(el("h2","","Eventos do jogo"));const list=el("div","mc-events");events(list,live.events||[],m);ev.append(list);wrap.append(ev);const formation=el("section","mc-card");formation.append(el("h2","","Formações e avaliações"));pitch(formation,m.lineups||live.lineups||[]);wrap.append(formation);const stats=live.stats||[];if(stats.length){const card=el("section","mc-card");card.append(el("h2","","Estatísticas"));const grid=el("div","mc-stats");const names={possession:"Posse de bola",shotsTotal:"Remates",shotsOnTarget:"Remates à baliza",corners:"Cantos",yellowCards:"Amarelos",redCards:"Vermelhos"};Object.keys(names).forEach(k=>{const h=stats.find(x=>x.team===m.home),a=stats.find(x=>x.team===m.away);if(!h||!a||(h[k]==null&&a[k]==null))return;const cell=el("div","mc-stat");cell.append(el("b","",(h[k]==null?"—":h[k])+" – "+(a[k]==null?"—":a[k])),el("span","",names[k]));grid.append(cell);});card.append(grid);wrap.append(card);}valueCard(wrap,m,data||{matches:[]});hero.insertAdjacentElement("afterend",wrap);match=m;clock();}
 function clock(){const c=document.querySelector("#"+ID+" .mc-clock"),b=document.querySelector("#"+ID+" .mc-live");if(!c||!b||!match)return;const x=state(match.live||{},Date.now(),match.status,match.date);c.textContent=x.clock;b.textContent=x.label;b.className="mc-live "+(x.mode==="break"?"mc-break":x.mode==="final"?"mc-final":"");}
-async function refresh(force){const id=routeId();if(!id){document.getElementById(ID)?.remove();match=null;return;}if(!document.querySelector(".hero"))return;const existing=document.getElementById(ID);if(!force&&existing&&existing.dataset.matchId===id&&Date.now()-lastFetch<60000){clock();return;}if(loading)return;loading=true;try{const r=await fetch("data.json",{cache:"no-store"});if(!r.ok)throw Error("data.json indisponível");const d=await r.json(),m=(d.matches||[]).find(x=>String(x.id)===String(id));if(m){render(m,d);document.getElementById(ID).dataset.matchId=id;lastFetch=Date.now();}}catch(e){clock();}finally{loading=false;}}
+async function refresh(force){const id=routeId();if(!id){document.getElementById(ID)?.remove();match=null;return;}if(!document.querySelector(".hero"))return;const existing=document.getElementById(ID);if(!force&&existing&&existing.dataset.matchId===id&&Date.now()-lastFetch<60000){clock();return;}if(loading)return;loading=true;try{const r=await fetch("data.json",{cache:"no-store"});if(!r.ok)throw Error("data.json indisponível");const d=await r.json();try{const contextResponse=await fetch("model-context.json",{cache:"no-store"});if(contextResponse.ok)d.modelContext=await contextResponse.json()}catch{}const m=(d.matches||[]).find(x=>String(x.id)===String(id));if(m){render(m,d);document.getElementById(ID).dataset.matchId=id;lastFetch=Date.now();}}catch(e){clock();}finally{loading=false;}}
 function start(){refresh(true);window.addEventListener("hashchange",()=>refresh(true));setInterval(()=>refresh(false),60000);setInterval(clock,1000);const mo=new MutationObserver(()=>{if(routeId()&&document.querySelector(".hero")&&!document.getElementById(ID))refresh(true);else if(!routeId())document.getElementById(ID)?.remove();});mo.observe(document.body,{childList:true,subtree:true});}
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start();
 })();
