@@ -242,7 +242,7 @@ class InjuriesIntegrationTests(unittest.TestCase):
                 count = live_sync.fetch_daily_injuries(data, window)
                 self.assertEqual(count, 1)
                 request.assert_called_once_with("injuries", {"ids": "101", "timezone": "Europe/Lisbon"}, bucket="injuries")
-            self.assertEqual(live_sync.attach_cached_injuries(data), 1)
+            self.assertEqual(live_sync.attach_cached_injuries(data), 2)
             self.assertEqual(data["matches"][0]["absences"][0]["player"], "Player One")
             self.assertEqual(data["matches"][1]["absences"], [], "fixtures do mesmo dia também recebem estado vazio confirmado")
             self.assertEqual(data["matches"][1]["absencesSource"], "API-Football")
