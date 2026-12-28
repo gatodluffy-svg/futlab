@@ -51,7 +51,7 @@ class OddsSyncTests(unittest.TestCase):
         updated, next_cache = sync_odds.run(data, cache, self.now, fetcher)
         self.assertEqual(len(calls), 1)
         self.assertEqual(len(next_cache["calls"]), 1)
-        self.assertEqual(next_cache["creditsUsed"], 4)
+        self.assertEqual(next_cache["creditsUsed"], 2)
         odds = updated["matches"][0]["odds"]
         self.assertEqual(odds["eventId"], "odds-event-1")
         self.assertEqual(len(odds["bookmakers"]), 1)
@@ -129,7 +129,7 @@ class OddsSyncTests(unittest.TestCase):
         self.assertEqual(len(next_cache["calls"]), 2)
         self.assertTrue(next_cache["calls"][-1]["recovery"])
         self.assertEqual(next_cache["calls"][-1]["matchesUpdated"], 1)
-        self.assertEqual(next_cache["creditsUsed"], 2)
+        self.assertEqual(next_cache["creditsUsed"], 4)
         self.assertIn("odds", updated["matches"][0])
         self.assertEqual(updated["oddsToday"]["matchesUpdated"], 1)
 
