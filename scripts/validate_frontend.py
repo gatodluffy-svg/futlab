@@ -23,7 +23,7 @@ class ScriptCollector(HTMLParser):
                 self.blocks.append(block)
             self.current = None
 
-for filename in ("data.json","pitchapi-data.json","pitchapi-app.json","pitchapi-leagues.json","pitchapi-backtest.json","pitchapi-baseline.json","manifest.webmanifest","api-sports-live-cache.json"):
+for filename in ("data.json","pitchapi-data.json","pitchapi-app.json","pitchapi-leagues.json","pitchapi-backtest.json","pitchapi-baseline.json","manifest.webmanifest","api-sports-live-cache.json","odds-cache.json","supabase-history-sync.json"):
     path = ROOT / filename
     if path.exists():
         json.loads(path.read_text(encoding="utf-8"))
@@ -32,6 +32,12 @@ live_cache_path = ROOT / "api-sports-live-cache.json"
 if live_cache_path.exists():
     live_cache = json.loads(live_cache_path.read_text(encoding="utf-8"))
     assert "keyHash" not in live_cache, "Fingerprint derivado da chave API-Sports exposto no cache público"
+
+odds_cache_path = ROOT / "odds-cache.json"
+if odds_cache_path.exists():
+    odds_cache = json.loads(odds_cache_path.read_text(encoding="utf-8"))
+    assert len(odds_cache.get("calls") or []) <= 3, "The Odds API: mais de três chamadas num dia"
+    assert int(odds_cache.get("creditsUsed", 0) or 0) <= 6, "The Odds API: orçamento diário ultrapassado"
 
 pitch_path = ROOT / "pitchapi-data.json"
 if pitch_path.exists():
