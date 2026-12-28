@@ -200,8 +200,6 @@ class ApiQuotaTests(unittest.TestCase):
 
 
 
-class LiveMergeTests(unittest.TestCase):
-
 class InjuriesIntegrationTests(unittest.TestCase):
     def test_normalize_injuries_groups_by_fixture_and_keeps_real_fields(self):
         grouped = normalize_injuries([
@@ -252,6 +250,8 @@ class InjuriesIntegrationTests(unittest.TestCase):
         finally:
             live_sync.NOW, live_sync.TODAY, live_sync.cache = old_now, old_today, old_cache
 
+
+class LiveMergeTests(unittest.TestCase):
     def test_preserves_live_score_and_official_result_in_new_calendar(self):
         target = {"matches": [{"id": "42", "hg": 2, "ag": 1}]}
         source = {
