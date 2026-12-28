@@ -227,10 +227,26 @@ function render(m,data){
 
  const absences=(Array.isArray(m.absences)?m.absences:[]).filter(item=>item&&item.player&&(item.reason||item.type));
  if(absences.length){
-  const card=el("section","mc-card");card.append(el("h2","","Ausências confirmadas"));card.append(el("p","mc-meta","API-Football · atualizado "+new Date(m.absencesUpdatedAt||Date.now()).toLocaleString("pt-PT")));
-  const list=el("div","mc-absence-list");
-  absences.forEach(item=>{const row=el("div","mc-absence-item");row.append(el("strong","",item.player));const meta=[item.team,item.type].filter(Boolean).join(" · ");if(meta)row.append(el("div","mc-absence-meta",meta));if(item.reason)row.append(el("p","mc-value-note",item.reason));list.append(row);});
-  card.append(list);wrap.append(card);
+  const card=el("section","mc-card");card.append(el("h2","","Lesões, suspensões e dúvidas"));card.append(el("p","mc-meta","API-Football · atualizado "+new Date(m.absencesUpdatedAt||Date.now()).toLocaleString("pt-PT")));
+  const category=item=>{const kind=String(item.type||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase();if(/doubt|question|uncertain|fitness test|late check/.test(kind))return "doubt";if(/missing fixture|suspend|injur|out|unavailable|not available/.test(kind))return "out";return "unknown";};
+  const teams=[{name:m.home,items:absences.filter(item=>teamIs(item.team,m.home))},{name:m.away,items:absences.filter(item=>teamIs(item.team,m.away))}];
+  const known=teams.flatMap(group=>group.items);
+  const unmatched=absences.filter(item=>!known.includes(item));
+  if(unmatched.length)teams.push({name:"Equipa não identificada",items:unmatched});
+  teams.forEach(group=>{
+   if(!group.items.length)return;
+   const section=el("div","mc-absence-team");section.append(el("h3","",group.name));
+   [["out","Não vai jogar"],["doubt","Em dúvida"],["unknown","Estado não especificado"]].forEach(([kind,label])=>{
+    const selected=group.items.filter(item=>category(item)===kind);if(!selected.length)return;
+    section.append(el("h4","",label));
+    const list=el("div","mc-absence-list");
+    selected.forEach(item=>{const row=el("div","mc-absence-item");row.append(el("strong","",item.player));if(item.type)row.append(el("div","mc-absence-meta",item.type));if(item.reason)row.append(el("p","mc-value-note",item.reason));list.append(row);});
+    section.append(list);
+   });
+   card.append(section);
+  });
+  card.append(el("p","mc-note","A classificação segue o estado devolvido pela API-Football. Lesões e dúvidas podem ser atualizadas antes do início do jogo."));
+  wrap.append(card);
  }
  const odds=hero.querySelector(".match-odds");if(odds)wrap.append(odds);
  valueCard(wrap,m,data||{matches:[]});
