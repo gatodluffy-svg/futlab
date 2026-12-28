@@ -286,8 +286,10 @@ def main():
         print("Falha na recolha de odds:", str(error)[:200])
         if cache.get("quotaDate") != TODAY:
             cache = {"quotaDate": TODAY, "calls": [], "creditsUsed": 0}
-        if len(cache.setdefault("calls", [])) < MAX_CALLS_PER_DAY:
-            cache["calls"].append({"league": "failed", "at": NOW.isoformat(), "status": "failed"})
+        calls = cache.setdefault("calls", [])
+        if not calls or calls[-1].get("at") != NOW.isoformat():
+            if len(calls) < MAX_CALLS_PER_DAY:
+                calls.append({"league": "failed", "at": NOW.isoformat(), "status": "failed"})
     atomic_write(DATA_PATH, data)
     atomic_write(CACHE_PATH, cache)
 
