@@ -5,6 +5,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.live_utils import find_calendar_fixture, in_match_window, lineup_checkpoint, mark_missing_live_matches, normalize_fixture_details, same_team, store_fixture_stats, with_calendar_names
 from merge_live import merge_live_data
+from scripts.merge_live_publish import merge_live_payload
+from scripts.sync_live_scores import needs_stale_reconciliation
 from build_app_data import build_app_data
 
 
@@ -248,3 +250,86 @@ class LineupMergeTests(unittest.TestCase):
         merged, lineups_merged = merge_live_data(target, source)
         self.assertEqual((merged, lineups_merged), (0, 0))
         self.assertEqual(target["matches"][0]["lineups"][0]["formation"], "4-2-3-1")
+
+
+class StaleResultReconciliationTests(unittest.TestCase):
+    def setUp(self):
+        import datetime
+        self.now = datetime.datetime(2026, 12, 28, 0, 30, tzinfo=datetime.timezone.utc)
+
+    def test_past_unconfirmed_fixture_is_reconciled_after_150_minutes(self):
+        match = {
+            "date": "2026-12-27T16:30:00Z",
+            "status": "TIMED",
+            "hg": None,
+            "ag": None,
+            "live": {"status": "STALE", "updatedAt": "2026-12-27T17:38:00Z"},
+        }
+        self.assertTrue(needs_stale_reconciliation(match, self.now))
+
+    def test_recent_fixture_is_not_reconciled_before_grace_window(self):
+        match = {
+            "date": "2026-12-27T23:00:00Z",
+            "status": "TIMED",
+            "hg": None,
+            "ag": None,
+        }
+        self.assertFalse(needs_stale_reconciliation(match, self.now))
+
+    def test_already_confirmed_final_is_not_reconciled(self):
+        match = {
+            "date": "2026-12-27T16:30:00Z",
+            "status": "FINISHED",
+            "hg": 2,
+            "ag": 1,
+            "live": {"status": "FT", "homeScore": 2, "awayScore": 1},
+        }
+        self.assertFalse(needs_stale_reconciliation(match, self.now))
+
+    def test_suspended_fixture_is_not_auto_reconciled_as_final(self):
+        match = {
+            "date": "2026-12-27T16:30:00Z",
+            "status": "TIMED",
+            "live": {"status": "SUSP", "updatedAt": "2026-12-27T17:00:00Z"},
+        }
+        self.assertFalse(needs_stale_reconciliation(match, self.now))
+
+
+class FinalLivePublishTests(unittest.TestCase):
+    def test_api_football_final_updates_calendar_score(self):
+        target = {
+            "matches": [{
+                "id": "560703",
+                "status": "TIMED",
+                "hg": None,
+                "ag": None,
+                "live": {"status": "STALE", "updatedAt": "2026-12-27T17:38:00Z"},
+            }]
+        }
+        snapshot = {
+            "liveUpdatedAt": "2026-12-28T00:25:00Z",
+            "matches": [{
+                "id": "560703",
+                "live": {
+                    "status": "FT",
+                    "homeScore": 2,
+                    "awayScore": 0,
+                    "updatedAt": "2026-12-28T00:25:00Z",
+                },
+            }],
+        }
+        result = merge_live_payload(snapshot, target)
+        self.assertEqual(result, (1, 1, 0))
+        match = target["matches"][0]
+        self.assertEqual(match["status"], "FINISHED")
+        self.assertEqual((match["hg"], match["ag"]), (2, 0))
+
+    def test_non_final_api_status_does_not_close_calendar_match(self):
+        target = {"matches": [{"id": "1", "status": "TIMED", "hg": None, "ag": None}]}
+        snapshot = {"matches": [{
+            "id": "1",
+            "live": {"status": "2H", "homeScore": 1, "awayScore": 0, "updatedAt": "2026-12-28T00:20:00Z"},
+        }]}
+        result = merge_live_payload(snapshot, target)
+        self.assertEqual(result, (1, 0, 0))
+        self.assertEqual(target["matches"][0]["status"], "TIMED")
