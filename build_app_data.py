@@ -8,8 +8,9 @@ UPCOMING_STATUSES = {"not_started", "scheduled", "upcoming"}
 
 
 def build_app_data(data, lineups_data=None):
+    # Lineups are sourced only from API-Football in data.json. The optional
+    # legacy argument is retained for caller compatibility but is not consumed.
     matches = {}
-    lineup_matches = (lineups_data or {}).get("matches") or {}
     for key, match in (data.get("matches") or {}).items():
         if str(match.get("status") or "").lower() not in UPCOMING_STATUSES:
             continue
@@ -20,15 +21,8 @@ def build_app_data(data, lineups_data=None):
         context.pop("summary", None)
         context.pop("h2h", None)
         context.pop("refereeProfile", None)
-        # Reuse the dedicated onzes.yml cache instead of requesting the
-        # same PitchAPI lineup endpoint again in the statistics workflow.
-        lineup_entry = lineup_matches.get(str(key))
+        # No PitchAPI lineups are shipped; API-Football owns lineup data in data.json.
         lineup_details = None
-        if isinstance(lineup_entry, dict):
-            lineup_details = {
-                "home": lineup_entry.get("home"),
-                "away": lineup_entry.get("away"),
-            }
         slim = {
             "status": match.get("status"),
             "league": match.get("league"),
@@ -54,11 +48,7 @@ def build_app_data(data, lineups_data=None):
 
 if __name__ == "__main__":
     data = json.loads(Path("pitchapi-data.json").read_text(encoding="utf-8"))
-    try:
-        lineups_data = json.loads(Path("lineups.json").read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        lineups_data = {}
-    app = build_app_data(data, lineups_data)
+    app = build_app_data(data)
     text = json.dumps(app, ensure_ascii=False, separators=(",", ":"))
     Path("pitchapi-app.json").write_text(text, encoding="utf-8")
     print(f"pitchapi-app.json: {len(text.encode()) / 1e6:.1f} MB, {len(app['matches'])} jogos por disputar")
