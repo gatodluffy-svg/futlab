@@ -6,6 +6,9 @@ import tempfile
 import os
 from pathlib import Path
 
+MAX_CALLS_PER_DAY = 3
+MAX_CREDITS_PER_DAY = 6
+
 
 def merge_odds(latest, snapshot):
     latest_matches = {str(item.get("id")): item for item in latest.get("matches", []) if isinstance(item, dict)}
@@ -13,30 +16,46 @@ def merge_odds(latest, snapshot):
     for source in snapshot.get("matches", []):
         if not isinstance(source, dict) or not isinstance(source.get("odds"), dict):
             continue
+        source_odds = source["odds"]
+        bookmakers = source_odds.get("bookmakers")
+        if not isinstance(bookmakers, list) or not bookmakers:
+            continue
         target = latest_matches.get(str(source.get("id")))
         if target is None:
             continue
-        source_stamp = str(source["odds"].get("updatedAt") or "")
+        source_stamp = str(source_odds.get("updatedAt") or "")
         target_stamp = str((target.get("odds") or {}).get("updatedAt") or "")
-        if source_stamp >= target_stamp and source_stamp:
-            target["odds"] = source["odds"]
+        if source_stamp and source_stamp >= target_stamp:
+            target["odds"] = source_odds
             updated += 1
+    # Do not advertise a new odds refresh when no real market was attached
+    # to a calendar fixture. Existing target odds/metadata remain untouched.
     snapshot_stamp = str(snapshot.get("oddsUpdatedAt") or "")
     latest_stamp = str(latest.get("oddsUpdatedAt") or "")
-    if snapshot_stamp >= latest_stamp and snapshot_stamp:
+    if updated and snapshot_stamp and snapshot_stamp >= latest_stamp:
         for key in ("oddsUpdatedAt", "oddsSource", "oddsToday"):
             if key in snapshot:
                 latest[key] = snapshot[key]
     return updated
 
 
+def validate_daily_cache(cache):
+    calls = cache.get("calls") or []
+    credits = int(cache.get("creditsUsed", 0) or 0)
+    if len(calls) > MAX_CALLS_PER_DAY:
+        raise RuntimeError(f"The Odds API: cache excede {MAX_CALLS_PER_DAY} chamadas diárias.")
+    if credits > MAX_CREDITS_PER_DAY:
+        raise RuntimeError(f"The Odds API: cache excede {MAX_CREDITS_PER_DAY} créditos internos diários.")
+    return cache
+
+
 def merge_cache(latest, snapshot):
     if not isinstance(latest, dict):
         latest = {}
     if not isinstance(snapshot, dict):
-        return latest
+        return validate_daily_cache(latest)
     if str(snapshot.get("quotaDate") or "") > str(latest.get("quotaDate") or ""):
-        return snapshot
+        return validate_daily_cache(snapshot)
     if snapshot.get("quotaDate") != latest.get("quotaDate"):
         return latest
 
@@ -49,7 +68,7 @@ def merge_cache(latest, snapshot):
     merged_calls = sorted(calls.values(), key=lambda item: str(item.get("at") or ""))
     latest["calls"] = merged_calls
     latest["creditsUsed"] = sum(int(item.get("credits", 0) or 0) for item in merged_calls)
-    return latest
+    return validate_daily_cache(latest)
 
 
 def atomic_write(path, data):
