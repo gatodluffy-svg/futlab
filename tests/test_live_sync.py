@@ -225,40 +225,46 @@ class InjuriesIntegrationTests(unittest.TestCase):
                 "requestCounts": {"injuries": 0},
                 "dailyRequests": 0,
                 "fixtureMap": {"m1": {"fixtureId": 101}, "m2": {"fixtureId": 102}},
+                "injuriesMatchMap": {},
                 "injuriesByFixture": {},
             }
             data = {"matches": [
-                {"id": "m1", "date": "2026-12-28T12:30:00Z", "home": "Team A", "away": "Team X", "status": "TIMED"},
-                {"id": "m2", "date": "2026-12-28T12:45:00Z", "home": "Team B", "away": "Team C", "status": "TIMED"},
+                {"id": "m1", "date": "2026-12-28T12:30:00Z", "home": "Team A", "away": "Team X", "league": "P1", "status": "TIMED"},
+                {"id": "m2", "date": "2026-12-28T15:45:00Z", "home": "Team B", "away": "Team C", "league": "P1", "status": "TIMED"},
             ]}
-            window = live_sync.match_window(data)
-            self.assertEqual(len(window), 1, "só o jogo dentro de T-40 entra na consulta")
             response = [{
-                "fixture": {"id": 101},
+                "fixture": {"id": 101, "date": "2026-12-28T12:30:00+00:00"},
+                "league": {"id": 94},
                 "player": {"id": 7, "name": "Player One", "type": "Missing Fixture", "reason": "Knee injury"},
-                "team": {"name": "FC Porto"},
+                "team": {"name": "Team A"},
             }]
             with patch.object(live_sync, "request_json", return_value=response) as request:
-                count = live_sync.fetch_daily_injuries(data, window)
+                count = live_sync.fetch_daily_injuries(data)
                 self.assertEqual(count, 1)
-                request.assert_called_once_with("injuries", {"ids": "101", "timezone": "Europe/Lisbon"}, bucket="injuries")
+                request.assert_called_once_with("injuries", {"date": "2026-12-28", "timezone": "Europe/Lisbon"}, bucket="injuries")
+            self.assertEqual(live_sync.cache["injuriesMatchMap"]["m1"]["fixtureId"], 101)
             self.assertEqual(live_sync.attach_cached_injuries(data), 2)
             self.assertEqual(data["matches"][0]["absences"][0]["player"], "Player One")
-            self.assertEqual(data["matches"][1]["absences"], [], "fixtures do mesmo dia também recebem estado vazio confirmado")
+            self.assertEqual(data["matches"][1]["absences"], [], "fixtures com ID mapeado recebem snapshot vazio")
             self.assertEqual(data["matches"][1]["absencesSource"], "API-Football")
             self.assertTrue(data["hasAbsenceData"])
             with patch.object(live_sync, "request_json") as request:
-                self.assertEqual(live_sync.fetch_daily_injuries(data, window), 0)
-                request.assert_not_called()
-            far_data = {"matches": [{"id": "far", "date": "2026-12-28T15:00:00Z", "status": "TIMED"}]}
-            far_window = live_sync.match_window(far_data)
-            self.assertEqual(far_window, [], "não consulta lesões vários dias/horas antes do pré-jogo")
-            with patch.object(live_sync, "request_json") as request:
-                self.assertEqual(live_sync.fetch_daily_injuries(far_data, far_window), 0)
+                self.assertEqual(live_sync.fetch_daily_injuries(data), 0)
                 request.assert_not_called()
         finally:
             live_sync.NOW, live_sync.TODAY, live_sync.cache = old_now, old_today, old_cache
 
+    def test_daily_injury_query_is_limited_to_0830_1330_utc(self):
+        import datetime
+        cases = [
+            (datetime.datetime(2026, 12, 28, 8, 29, tzinfo=datetime.timezone.utc), False),
+            (datetime.datetime(2026, 12, 28, 8, 30, tzinfo=datetime.timezone.utc), True),
+            (datetime.datetime(2026, 12, 28, 13, 30, tzinfo=datetime.timezone.utc), True),
+            (datetime.datetime(2026, 12, 28, 13, 31, tzinfo=datetime.timezone.utc), False),
+        ]
+        for moment, expected in cases:
+            with self.subTest(moment=moment):
+                self.assertEqual(live_sync.injury_query_window(moment), expected)
 
 class LiveMergeTests(unittest.TestCase):
     def test_preserves_live_score_and_official_result_in_new_calendar(self):
