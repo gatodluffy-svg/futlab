@@ -206,7 +206,7 @@ class InjuriesIntegrationTests(unittest.TestCase):
             {"fixture": {"id": 101}, "player": {"id": 7, "name": "Player One", "type": "Missing Fixture", "reason": "Knee injury"}, "team": {"name": "FC Porto"}},
             {"fixture": {"id": 101}, "player": {"id": 8, "name": "Player Two", "type": "Questionable", "reason": "Muscle issue"}, "team": {"name": "FC Porto"}},
             {"fixture": {"id": 102}, "player": {"id": 9}, "team": {"name": "CD Nacional"}},
-            {"fixture": {"id": 103}, "player": {"name": "No Fixture ID"}},
+            {"player": {"name": "No Fixture ID"}},
         ])
         self.assertEqual(len(grouped["101"]), 2)
         self.assertEqual(grouped["101"][0]["reason"], "Knee injury")
