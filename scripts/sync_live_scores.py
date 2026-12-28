@@ -532,6 +532,19 @@ def reconcile_stale_results(data):
 
     mapping_by_fixture = {}
     for match, kickoff in candidates:
+        # Reuse an existing fixture ID when an earlier live poll already mapped it.
+        old_live = match.get("live") or {}
+        known_id = old_live.get("fixtureId")
+        if known_id is not None:
+            mapping = {
+                "fixtureId": known_id,
+                "date": match.get("date"),
+                "leagueId": league_id,
+                "apiHome": match.get("home"),
+                "apiAway": match.get("away"),
+            }
+            mapping_by_fixture[str(known_id)] = (match, mapping)
+
         found = find_calendar_fixture(match, schedule, LEAGUE_IDS, tolerance_seconds=45 * 60)
         if not found:
             continue
@@ -583,6 +596,9 @@ def reconcile_stale_results(data):
         if str(live.get("status") or "").upper() in FINISHED_STATUSES:
             finalized += 1
 
+    if updated:
+        data["liveUpdatedAt"] = NOW.isoformat()
+        data["liveSource"] = "API-Football"
     cache["staleReconcileDate"] = TODAY
     cache["staleReconcileAt"] = NOW.isoformat()
     print(
