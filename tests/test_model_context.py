@@ -78,6 +78,49 @@ class ModelContextTests(unittest.TestCase):
         self.assertEqual(weather["p1-1"]["precipitationMm"], 2.1)
         self.assertEqual(weather["p1-1"]["weatherCode"], 65)
 
+    def test_supabase_204_empty_body_returns_empty_and_sends_required_headers(self):
+        class Response:
+            status = 204
+            headers = {"Content-Type": "application/json"}
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return b""
+
+        captured = []
+        def opener(request, timeout=30):
+            captured.append(request)
+            return Response()
+
+        self.assertEqual(context.get_supabase_history("https://example.supabase.co", "secret", opener), [])
+        self.assertEqual(len(captured), 1)
+        request = captured[0]
+        self.assertEqual(request.get_header("Apikey"), "secret")
+        self.assertEqual(request.get_header("Authorization"), "Bearer secret")
+        self.assertEqual(request.get_header("Accept"), "application/json")
+
+    def test_supabase_empty_whitespace_body_is_safe(self):
+        class Response:
+            status = 200
+            headers = {"Content-Type": "application/json"}
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return bytes([32, 9, 10])
+
+        opener = lambda request, timeout=30: Response()
+        self.assertEqual(context.get_supabase_history("https://example.supabase.co", "secret", opener), [])
+
+    def test_supabase_non_json_response_has_actionable_error(self):
+        class Response:
+            status = 200
+            headers = {"Content-Type": "text/html"}
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return b"<html>not json</html>"
+
+        opener = lambda request, timeout=30: Response()
+        with self.assertRaisesRegex(RuntimeError, "não-JSON.*HTTP 200"):
+            context.get_supabase_history("https://example.supabase.co", "secret", opener)
+
     def test_build_context_keeps_compact_supabase_and_weather_data(self):
         now = dt.datetime(2026, 12, 28, 8, 0, tzinfo=dt.timezone.utc)
         output = context.build_context(
