@@ -30,6 +30,8 @@ on:
       - '.github/workflows/onzes.yml'
       - '.github/workflows/odds.yml'
       - '.github/workflows/supabase-history.yml'
+      - '.github/workflows/model-context.yml'
+      - '.github/workflows/pitchapi-weekly.yml'
   # Validar todos os PRs: evitar que alterações fora do filtro de push escapem aos testes.
   pull_request:
 jobs:
