@@ -8,6 +8,7 @@ from scripts import sync_odds
 class OddsSyncTests(unittest.TestCase):
     def setUp(self):
         self.now = dt.datetime(2026, 12, 28, 8, 0, tzinfo=dt.timezone.utc)
+        sync_odds.TODAY = self.now.astimezone(ZoneInfo("Europe/Lisbon")).date().isoformat()
         self.match = {
             "id": "p1-1", "league": "P1", "date": "2026-12-28T18:00:00Z",
             "home": "CS Marítimo", "away": "Sporting Clube de Braga", "status": "TIMED",
