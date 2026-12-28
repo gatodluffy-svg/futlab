@@ -166,6 +166,17 @@ def _safe_url_label(value):
     return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
 
 
+def _supabase_url_checks(url):
+    parsed = urllib.parse.urlsplit(str(url or "").strip())
+    host = (parsed.hostname or "").lower()
+    return {
+        "https": parsed.scheme.lower() == "https",
+        "projectHost": host.endswith(".supabase.co"),
+        "rootPath": parsed.path in ("", "/"),
+        "hasQuery": bool(parsed.query),
+    }
+
+
 def _decode_supabase_batch(response, raw, offset, endpoint):
     """Decode a PostgREST page without treating an empty 2xx response as JSON."""
     status = _supabase_response_status(response)
@@ -186,7 +197,9 @@ def _decode_supabase_batch(response, raw, offset, endpoint):
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise RuntimeError(
             "Supabase devolveu uma resposta não-JSON "
-            f"(HTTP {status}, Content-Type {content_type or 'indisponível'}, offset {offset}, endpoint {_safe_url_label(endpoint)}, resposta {_safe_url_label(response_url)})."
+            f"(HTTP {status}, Content-Type {content_type or 'indisponível'}, offset {offset}, "
+            f"endpoint {_safe_url_label(endpoint)}, resposta {_safe_url_label(response_url)}, "
+            f"base URL checks {_supabase_url_checks(endpoint)})."
         ) from error
 
     if not isinstance(batch, list):
