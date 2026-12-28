@@ -292,6 +292,17 @@ class LiveMergeTests(unittest.TestCase):
         self.assertEqual(target["matches"][0]["live"]["homeScore"], 4)
 
 
+
+class KeepFinalResultTest(unittest.TestCase):
+    def test_calendar_refresh_does_not_erase_final_result(self):
+        new = {"matches": [{"id": "1", "status": "TIMED", "hg": None, "ag": None},
+                           {"id": "2", "status": "POSTPONED", "hg": None, "ag": None}]}
+        old = {"matches": [{"id": "1", "status": "FINISHED", "hg": 1, "ag": 3},
+                           {"id": "2", "status": "FINISHED", "hg": 0, "ag": 0}]}
+        merge_live_data(new, old)
+        self.assertEqual((new["matches"][0]["status"], new["matches"][0]["hg"], new["matches"][0]["ag"]), ("FINISHED", 1, 3))
+        self.assertEqual(new["matches"][1]["status"], "POSTPONED")
+
 if __name__ == "__main__":
     unittest.main()
 

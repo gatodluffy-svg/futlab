@@ -33,6 +33,20 @@ def merge_live_data(target, source):
         for match in source.get("matches", [])
         if isinstance(match, dict) and match.get("id") is not None and match.get("absencesUpdatedAt")
     }
+    # A fonte do calendário chega a devolver TIMED para jogos já terminados.
+    finals = {
+        str(match.get("id")): match
+        for match in source.get("matches", [])
+        if isinstance(match, dict) and match.get("status") in ("FINISHED", "AWARDED")
+        and match.get("hg") is not None and match.get("ag") is not None
+    }
+    for match in target.get("matches", []):
+        old_final = finals.get(str(match.get("id"))) if isinstance(match, dict) else None
+        if old_final and match.get("hg") is None and match.get("status") in ("TIMED", "SCHEDULED", "IN_PLAY", "PAUSED"):
+            for key in ("status", "hg", "ag", "hth", "hta"):
+                if key in old_final:
+                    match[key] = old_final[key]
+
     updated = 0
     lineups_updated = 0
     for match in target.get("matches", []):

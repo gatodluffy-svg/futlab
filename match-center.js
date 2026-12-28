@@ -142,7 +142,7 @@ function valueCard(wrap,match,data){
  const card=el("section","mc-card");card.append(el("h2","","Odds e análise de valor"));
  const status=String(match.status||"").toUpperCase(),liveStatus=String((match.live||{}).status||"").toUpperCase();
  const kickoff=Date.parse(match.date),started=Number.isFinite(kickoff)&&kickoff<=Date.now()||ACTIVE.includes(liveStatus)||["HT","BT"].includes(liveStatus);
- const odds=match.odds,model=formModel(data,match),lineup=lineupImpact(data,match);
+ const odds=match.odds,model=formModel(data,match),lineup=lineupImpact(data,match),main=window.__FLpred?window.__FLpred(match):null;
  if(started||["FINISHED","AWARDED"].includes(status)){
   card.append(el("p","mc-muted","Análise de valor pré-jogo indisponível: a partida já começou ou terminou."));
   wrap.append(card);return;
@@ -153,18 +153,15 @@ function valueCard(wrap,match,data){
   wrap.append(card);return;
  }
  card.append(el("p","mc-muted","Fonte: The Odds API · "+(odds.updatedAt?new Date(odds.updatedAt).toLocaleString("pt-PT"):"hora indisponível")+" · consenso sem margem calculado por mediana entre casas."));
- if(!model.ready){
+ if(!main){
   card.append(el("p","mc-value-status","Sem amostra suficiente para estimar probabilidades próprias. As odds são apresentadas, mas não é atribuído valor."));
   wrap.append(card);return;
  }
- const impact= lineup.usable ? "Histórico do onze utilizável: média "+lineup.home.mean.toFixed(2)+" vs "+lineup.away.mean.toFixed(2)+"; ajuste limitado a ±3%." :
-  (lineup.homeCount===11&&lineup.awayCount===11
-   ?"Onze disponível: 11/11 em cada equipa; histórico individual insuficiente para ajustar a previsão."
-   :"Onzes ainda incompletos/indisponíveis; sem ajuste de titulares.");
+ const impact=lineup.homeCount===11&&lineup.awayCount===11?"Onzes disponíveis: 11/11 em cada equipa; não alteram estas probabilidades.":"Onzes ainda incompletos/indisponíveis.";
  const context=data.modelContext||{},historyHome=context.teams&&context.teams[match.league+"|"+match.home]&&context.teams[match.league+"|"+match.home].home,historyAway=context.teams&&context.teams[match.league+"|"+match.away]&&context.teams[match.league+"|"+match.away].away,weather=context.weather&&context.weather[String(match.id)];
  if(historyHome&&historyAway)card.append(el("p","mc-value-note","Histórico Supabase: "+match.home+" em casa ("+historyHome.matches+" jogos; "+(historyHome.shotsOnTargetForSamples||0)+" com remates à baliza) · "+match.away+" fora ("+historyAway.matches+" jogos; "+(historyAway.shotsOnTargetForSamples||0)+" com remates à baliza)."));
  if(weather)card.append(el("p","mc-value-note","Meteorologia prevista em "+weather.city+": "+(weather.temperatureC==null?"—":weather.temperatureC.toFixed(1)+" °C")+" · chuva "+(weather.precipitationProbability==null?"—":weather.precipitationProbability+"%")+" · vento "+(weather.windSpeedKmh==null?"—":weather.windSpeedKmh.toFixed(0)+" km/h")+" · "+(weather.description||"Open-Meteo")+"."));
- let probs={...model.probs};if(lineup.usable){probs=formModel(data,match).probs;const p= Math.max(-.03,Math.min(.03,lineup.modifier));probs.home=Math.max(0,Math.min(1,probs.home*(1+p)));probs.away=Math.max(0,Math.min(1,probs.away*(1-p)));const total=probs.home+probs.draw+probs.away;probs.home/=total;probs.draw/=total;probs.away/=total;}
+ const probs={home:main.probs[0]/100,draw:main.probs[1]/100,away:main.probs[2]/100,over:main.over25,under:1-main.over25};
  const market1=marketOdds(odds,"h2h",match),market25=marketOdds(odds,"totals",match);
  const rows=[
   ["Vitória casa",probs.home,market1.prob.home,market1.best.home],
@@ -190,12 +187,14 @@ function valueCard(wrap,match,data){
  card.append(grid);
   const form=el("div","mc-value-form");
  const homeStat=el("div","mc-stat"),awayStat=el("div","mc-stat");
+ if(model.ready){
  homeStat.append(el("b","",match.home),el("span","",model.h.n+" jogos · "+model.h.gf.toFixed(2)+" marcados / "+(model.h.ga==null?"—":model.h.ga.toFixed(2))+" sofridos por jogo"+(model.h.sotN>=2?" · "+model.h.sot.toFixed(1)+" remates à baliza":"")));
  awayStat.append(el("b","",match.away),el("span","",model.a.n+" jogos · "+model.a.gf.toFixed(2)+" marcados / "+(model.a.ga==null?"—":model.a.ga.toFixed(2))+" sofridos por jogo"+(model.a.sotN>=2?" · "+model.a.sot.toFixed(1)+" remates à baliza":"")));
  form.append(homeStat,awayStat);card.append(form);
+ }
  card.append(el("p","mc-value-note",impact));
  card.append(el("p","mc-value-note",any?"Há pelo menos uma diferença que cumpre os critérios internos (vantagem ≥4 pontos percentuais e EV estimado ≥2%). Isto não garante rentabilidade.":"Nenhum mercado cumpre os critérios internos de valor neste momento."));
- card.append(el("p","mc-value-note","Modelo simples de forma recente, últimos 10 jogos concluídos por equipa, ajustado à média de golos da liga. Remates à baliza são apenas contexto; só há amostra quando a fonte os guardou. Odds e modelo podem falhar. Não constitui aconselhamento financeiro nem garantia de aposta."));
+ card.append(el("p","mc-value-note","A coluna Modelo usa as mesmas probabilidades do topo da página. As médias por equipa são apenas contexto. Odds e modelo podem falhar. Não constitui aconselhamento financeiro nem garantia de aposta."));
  wrap.append(card);
 }
 
