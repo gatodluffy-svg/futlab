@@ -67,6 +67,14 @@ class LiveMatchingTests(unittest.TestCase):
             self.assertTrue(same_team(calendar, live), (calendar, live))
         self.assertFalse(same_team("FC Porto", "Portimonense"))
 
+    def test_odds_team_aliases_match_calendar_names(self):
+        for calendar, provider in [
+            ("FC Porto", "Porto"),
+            ("CS Marítimo", "Maritimo"),
+            ("Sporting Clube de Braga", "Braga"),
+        ]:
+            self.assertTrue(same_team(calendar, provider), (calendar, provider))
+
     def test_stats_use_calendar_names(self):
         rows = [{"team": "Inter", "corners": 3}]
         match = {"home": "FC Internazionale Milano", "away": "SS Lazio"}
@@ -223,6 +231,34 @@ class LiveMergeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class OddsMergeTests(unittest.TestCase):
+    def test_preserves_odds_when_hourly_calendar_refresh_replaces_data(self):
+        target = {"matches": [{"id": "p1-1", "home": "FC Porto", "away": "CD Nacional"}]}
+        source = {
+            "oddsUpdatedAt": "2026-12-28T07:17:00+00:00",
+            "oddsSource": "The Odds API",
+            "oddsToday": {"league": "P1", "matchesUpdated": 1},
+            "matches": [{
+                "id": "p1-1",
+                "odds": {
+                    "source": "The Odds API",
+                    "updatedAt": "2026-12-28T07:17:00+00:00",
+                    "bookmakers": [{"markets": {"h2h": {"outcomes": []}, "totals": {"outcomes": []}}}],
+                },
+            }],
+        }
+        merge_live_data(target, source)
+        self.assertEqual(target["matches"][0]["odds"]["source"], "The Odds API")
+        self.assertEqual(target["oddsUpdatedAt"], source["oddsUpdatedAt"])
+        self.assertEqual(target["oddsToday"]["matchesUpdated"], 1)
+
+    def test_does_not_replace_newer_odds_with_older_snapshot(self):
+        target = {"matches": [{"id": "p1-1", "odds": {"updatedAt": "2026-12-28T08:00:00Z", "source": "new"}}]}
+        source = {"matches": [{"id": "p1-1", "odds": {"updatedAt": "2026-12-28T07:00:00Z", "source": "old"}}]}
+        merge_live_data(target, source)
+        self.assertEqual(target["matches"][0]["odds"]["source"], "new")
+
 
 class LineupMergeTests(unittest.TestCase):
     def test_preserves_new_pre_match_lineups_across_calendar_refresh(self):
