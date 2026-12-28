@@ -172,6 +172,69 @@ function liveTop2(match){
  for(const x of picks){if(out.some(y=>y.market.startsWith(x.market.split(" ")[0])&&Math.abs(y.prob-x.prob)<4))continue;out.push(x);if(out.length===2)break;}
  return out.map((x,i)=>({...x,rank:i+1,prob:Math.round(x.prob*10)/10,reason:"LIVE · "+x.reason}));
 }
+
+function median(values){const v=values.filter(finite).sort((a,b)=>a-b);if(!v.length)return null;const m=Math.floor(v.length/2);return v.length%2?v[m]:(v[m-1]+v[m])/2;}
+function oddsSummary(match){
+ const books=match&&match.odds&&Array.isArray(match.odds.bookmakers)?match.odds.bookmakers:[];
+ if(!books.length)return null;
+ const hKeys=["home","draw","away"],tKeys=["over","under"];
+ const hPrices={home:{price:0,bookmaker:""},draw:{price:0,bookmaker:""},away:{price:0,bookmaker:""}};
+ const tPrices={over:{price:0,bookmaker:""},under:{price:0,bookmaker:""}};
+ const hFair={home:[],draw:[],away:[]},tFair={over:[],under:[]};
+ for(const book of books){
+  const hMarket=book.markets&&book.markets.h2h;
+  if(hMarket){
+   const raw={};
+   for(const outcome of hMarket.outcomes||[]){
+    const price=Number(outcome.price);if(!Number.isFinite(price)||price<=1)continue;
+    if(norm(outcome.name)===norm(match.home))raw.home=price;
+    else if(norm(outcome.name)===norm(match.away))raw.away=price;
+    else if(String(outcome.name||"").toLowerCase()==="draw")raw.draw=price;
+   }
+   if(hKeys.every(k=>raw[k]>1)){
+    const inv=hKeys.reduce((sum,k)=>sum+1/raw[k],0);
+    hKeys.forEach(k=>{
+     hFair[k].push((1/raw[k])/inv*100);
+     if(raw[k]>hPrices[k].price)hPrices[k]={price:raw[k],bookmaker:book.title||book.key||"Casa"};
+    });
+   }
+  }
+  const tMarket=book.markets&&book.markets.totals;
+  if(tMarket){
+   const raw={};
+   for(const outcome of tMarket.outcomes||[]){
+    const price=Number(outcome.price);
+    if(!Number.isFinite(price)||price<=1||Math.abs(Number(outcome.point)-2.5)>.001)continue;
+    const k=String(outcome.name||"").toLowerCase();
+    if(k==="over")raw.over=price;if(k==="under")raw.under=price;
+   }
+   if(tKeys.every(k=>raw[k]>1)){
+    const inv=tKeys.reduce((sum,k)=>sum+1/raw[k],0);
+    tKeys.forEach(k=>{
+     tFair[k].push((1/raw[k])/inv*100);
+     if(raw[k]>tPrices[k].price)tPrices[k]={price:raw[k],bookmaker:book.title||book.key||"Casa"};
+    });
+   }
+  }
+ }
+ const h2h=hKeys.map((key,i)=>({key,label:i===0?match.home:i===1?"Empate":match.away,...hPrices[key],fair:median(hFair[key])}));
+ const totals=tKeys.map((key,i)=>({key,label:i===0?"Mais de 2,5":"Menos de 2,5",...tPrices[key],fair:median(tFair[key])})).filter(x=>x.price>1);
+ return {source:match.odds.source||"The Odds API",updatedAt:match.odds.updatedAt,bookmakers:books.length,h2h:h2h.some(x=>x.price>1)?h2h:[],totals};
+}
+function quoteForPick(match,pick){
+ const summary=oddsSummary(match);if(!summary)return null;
+ let quote=null;
+ if(pick.market==="Resultado"){
+  if(pick.label==="Empate")quote=summary.h2h.find(x=>x.key==="draw");
+  else if(pick.label==="Vitória de "+match.home)quote=summary.h2h.find(x=>x.key==="home");
+  else if(pick.label==="Vitória de "+match.away)quote=summary.h2h.find(x=>x.key==="away");
+ }else if(pick.market==="Golos"){
+  quote=summary.totals.find(x=>x.key===(pick.label.startsWith("Mais")?"over":"under"));
+ }
+ if(!quote||!(quote.price>1))return null;
+ const ev=(Number(pick.prob)/100*quote.price-1)*100;
+ return {...quote,ev};
+}
 function top3(match,p,remember=true){
  if(!match)return [];
  if(match.live)return liveTop2(match)||[];
@@ -235,9 +298,11 @@ function top3(match,p,remember=true){
  }
  const seen=new Set();
  return candidates.sort((x,y)=>y.prob-x.prob).filter(x=>{if(seen.has(x.market))return false;seen.add(x.market);return true;})
-  .slice(0,3).map((x,i)=>({...x,rank:i+1,prob:Math.round(x.prob*10)/10}));
+  .slice(0,3).map((x,i)=>{const item={...x,rank:i+1,prob:Math.round(x.prob*10)/10};item.quote=quoteForPick(match,item);return item});
 }
 g.FutLabTop3=top3;
+g.FutLabOddsForMatch=oddsSummary;
+g.FutLabOddsForPick=quoteForPick;
 g.FutLabRefreshTop3=function(){
  const records=g.__FutLabTop3Records||{};
  document.querySelectorAll(".card.match").forEach(card=>{
@@ -251,7 +316,7 @@ g.FutLabRefreshTop3=function(){
    const li=document.createElement("li"),row=document.createElement("div"),rank=document.createElement("span"),label=document.createElement("strong"),prob=document.createElement("b"),reason=document.createElement("p");
    row.className="top3-pick";rank.className="top3-rank";rank.textContent=String(item.rank);
    label.textContent=item.label;prob.textContent=item.prob.toFixed(1)+"%";row.append(rank,label,prob);
-   reason.textContent=item.reason;li.append(row,reason);return li;
+   reason.textContent=item.reason;li.append(row,reason);if(item.quote){const quote=document.createElement("p");quote.className="top3-quote";quote.textContent="Odd "+item.quote.price.toFixed(2)+" · EV "+(item.quote.ev>=0?"+":"")+item.quote.ev.toFixed(1)+"% · "+item.quote.bookmaker;li.append(quote)}return li;
   }));
  });
 };
@@ -283,4 +348,8 @@ g.FutLabRefreshTop3=function(){
    if(window.FutLabRefreshTop3)window.FutLabRefreshTop3();
    return data;
   }).catch(()=>null);
+})();
+
+(function(){
+ const style=document.createElement("style");style.id="futlab-odds-ui-style";style.textContent=".match-odds{margin-top:8px;padding:9px 10px;border:1px solid #dce3ee;border-radius:10px;background:#f7f9fc}.match-odds-title{font-size:.76rem;font-weight:800;margin:0 0 6px;color:#294c7b}.match-odds-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.match-odds-item{min-width:0;padding:6px 5px;background:#eaf0f8;border-radius:8px;text-align:center}.match-odds-item span{display:block;font-size:.68rem;color:#64748b;overflow-wrap:anywhere}.match-odds-item b{display:block;font-size:.88rem;color:#2457a6}.match-odds-item small{display:block;font-size:.62rem;color:#64748b}.top3-quote{font-size:.7rem!important;color:#285d42!important;margin:5px 0 0!important}.match-odds-note{font-size:.66rem;color:#66758b;margin:7px 0 0}@media(prefers-color-scheme:dark){.match-odds{background:#1b2635;border-color:#34445a}.match-odds-title{color:#b7d3ff}.match-odds-item{background:#243247}.match-odds-item b{color:#b7d3ff}.match-odds-item span,.match-odds-item small,.match-odds-note{color:#a6b5c8}}";document.head.append(style);
 })();
