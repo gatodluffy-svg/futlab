@@ -43,7 +43,7 @@ def store_fixture_stats(cache, fixture_id, stats, fetched_at):
 LEAGUE_IDS = frozenset({39, 140, 135, 78, 61, 94})
 _ALIASES = {"inter": "internazionale", "wolves": "wolverhampton",
             "sporting cp": "sportingcp", "sporting de portugal": "sportingcp"}
-_GENERIC = frozenset("fc afc cf sc ac as ss ssc rc rcd cd ud sd ca gd us club clube de da do del la le "
+_GENERIC = frozenset("fc afc cf cs sc ac as ss ssc rc rcd cd ud sd ca gd us club clube de da do del la le "
                      "real sporting calcio futbol football sv tsg vfl vfb 1".split())
 
 
