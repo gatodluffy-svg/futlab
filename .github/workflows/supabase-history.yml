@@ -42,14 +42,41 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: python3 scripts/publish_finished_to_supabase.py
-      - name: Guardar apenas os hashes de sincronização
+      - name: Guardar hashes sem perder atualizações concorrentes
         run: |
+          cp supabase-history-sync.json /tmp/futlab-history-state.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add supabase-history-sync.json
-          if git diff --cached --quiet; then
-            echo "Nenhum jogo novo ou alterado para guardar."
-            exit 0
-          fi
-          git commit -m "Track Supabase match-history sync"
-          git push origin HEAD:main
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            python3 - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path("supabase-history-sync.json")
+          current = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+          incoming = json.loads(Path("/tmp/futlab-history-state.json").read_text(encoding="utf-8"))
+          current_sent = current.setdefault("sent", {})
+          for match_id, record in (incoming.get("sent") or {}).items():
+              current_sent.setdefault(match_id, record)
+          current.setdefault("backfilledSeasons", {}).update(incoming.get("backfilledSeasons") or {})
+          stamps = [stamp for stamp in (current.get("lastSuccessfulSyncAt"), incoming.get("lastSuccessfulSyncAt")) if stamp]
+          if stamps:
+              current["lastSuccessfulSyncAt"] = max(stamps)
+          path.write_text(json.dumps(current, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+          PY
+            git add supabase-history-sync.json
+            if git diff --cached --quiet; then
+              echo "Nenhum estado novo para guardar."
+              exit 0
+            fi
+            git commit -m "Track Supabase match-history sync" || true
+            if git push origin HEAD:main; then
+              echo "Estado de histórico publicado no attempt $attempt."
+              exit 0
+            fi
+            echo "Atualização concorrente; nova tentativa ($attempt/3)."
+            sleep 3
+          done
+          echo "Não foi possível publicar os hashes após 3 tentativas."
+          exit 1
