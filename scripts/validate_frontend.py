@@ -23,7 +23,7 @@ class ScriptCollector(HTMLParser):
                 self.blocks.append(block)
             self.current = None
 
-for filename in ("data.json","pitchapi-data.json","pitchapi-app.json","pitchapi-leagues.json","pitchapi-backtest.json","pitchapi-baseline.json","manifest.webmanifest","api-sports-live-cache.json","odds-cache.json","supabase-history-sync.json"):
+for filename in ("data.json","pitchapi-data.json","pitchapi-app.json","pitchapi-leagues.json","pitchapi-backtest.json","pitchapi-baseline.json","manifest.webmanifest","api-sports-live-cache.json","odds-cache.json","supabase-history-sync.json","model-context.json"):
     path = ROOT / filename
     if path.exists():
         json.loads(path.read_text(encoding="utf-8"))
@@ -38,6 +38,14 @@ if odds_cache_path.exists():
     odds_cache = json.loads(odds_cache_path.read_text(encoding="utf-8"))
     assert len(odds_cache.get("calls") or []) <= 3, "The Odds API: mais de três chamadas num dia"
     assert int(odds_cache.get("creditsUsed", 0) or 0) <= 6, "The Odds API: orçamento diário ultrapassado"
+
+model_context_path = ROOT / "model-context.json"
+if model_context_path.exists():
+    model_context = json.loads(model_context_path.read_text(encoding="utf-8"))
+    assert isinstance(model_context.get("teams", {}), dict), "model-context.json: teams inválido"
+    assert isinstance(model_context.get("weather", {}), dict), "model-context.json: weather inválido"
+    serialized_context = json.dumps(model_context, ensure_ascii=False)
+    assert "SERVICE_ROLE_KEY" not in serialized_context and "service_role" not in serialized_context.lower(), "Credencial Supabase no contexto público"
 
 pitch_path = ROOT / "pitchapi-data.json"
 if pitch_path.exists():
