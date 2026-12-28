@@ -241,7 +241,7 @@ class InjuriesIntegrationTests(unittest.TestCase):
             with patch.object(live_sync, "request_json", return_value=response) as request:
                 count = live_sync.fetch_daily_injuries(data, window)
                 self.assertEqual(count, 1)
-                request.assert_called_once_with("injuries", {"date": "2026-12-28", "timezone": "Europe/Lisbon"}, bucket="injuries")
+                request.assert_called_once_with("injuries", {"ids": "101", "timezone": "Europe/Lisbon"}, bucket="injuries")
             self.assertEqual(live_sync.attach_cached_injuries(data), 1)
             self.assertEqual(data["matches"][0]["absences"][0]["player"], "Player One")
             self.assertIsNone(data["matches"][1].get("absences"))
