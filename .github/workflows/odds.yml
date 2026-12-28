@@ -9,6 +9,7 @@ on:
       - "scripts/live_utils.py"
       - "scripts/merge_odds_publish.py"
       - ".github/workflows/odds.yml"
+      - "scripts/sync_live_scores.py"
   schedule:
     - cron: "17 7,12,17 * * *"
 permissions:
