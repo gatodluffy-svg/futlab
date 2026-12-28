@@ -147,6 +147,46 @@ def number(value):
         return None
 
 
+def _supabase_response_status(response):
+    status = getattr(response, "status", None)
+    if status is None:
+        getcode = getattr(response, "getcode", None)
+        status = getcode() if callable(getcode) else 200
+    try:
+        return int(status)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _decode_supabase_batch(response, raw, offset):
+    """Decode a PostgREST page without treating an empty 2xx response as JSON."""
+    status = _supabase_response_status(response)
+    headers = getattr(response, "headers", {}) or {}
+    content_type = headers.get("Content-Type", headers.get("content-type", ""))
+    if status == 204 or not raw or not raw.strip():
+        print(
+            "Supabase histórico sem conteúdo "
+            f"(HTTP {status}, Content-Type {content_type or 'indisponível'}, offset {offset}); "
+            "a leitura termina sem dados adicionais."
+        )
+        return [], True
+
+    try:
+        batch = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise RuntimeError(
+            "Supabase devolveu uma resposta não-JSON "
+            f"(HTTP {status}, Content-Type {content_type or 'indisponível'}, offset {offset})."
+        ) from error
+
+    if not isinstance(batch, list):
+        raise RuntimeError(
+            "Supabase devolveu um formato de histórico inesperado "
+            f"(HTTP {status}, Content-Type {content_type or 'indisponível'}, offset {offset})."
+        )
+    return batch, False
+
+
 def get_supabase_history(url, key, opener=urllib.request.urlopen):
     if not url or not key:
         return []
@@ -169,18 +209,21 @@ def get_supabase_history(url, key, opener=urllib.request.urlopen):
                 "User-Agent": USER_AGENT,
             },
         )
-        with opener(request, timeout=30) as response:
-            raw = response.read()
-            if not raw:
-                status = getattr(response, "status", "unknown")
-                raise RuntimeError(f"Supabase devolveu corpo vazio na leitura do histórico (HTTP {status}, offset {start}).")
-            batch = json.loads(raw.decode("utf-8"))
-        if not isinstance(batch, list):
-            raise RuntimeError("Supabase devolveu um formato de histórico inesperado.")
+        try:
+            with opener(request, timeout=30) as response:
+                raw = response.read()
+                batch, terminal = _decode_supabase_batch(response, raw, start)
+        except urllib.error.HTTPError as error:
+            raise RuntimeError(
+                f"Supabase REST falhou (HTTP {error.code}, offset {start})."
+            ) from error
+        if terminal:
+            break
         rows.extend(batch)
         if len(batch) < PAGE_SIZE:
             break
         start += PAGE_SIZE
+    print(f"Supabase histórico: {len(rows)} registos lidos.")
     return rows
 
 def stat_for(statistics, team):
