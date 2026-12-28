@@ -3,6 +3,7 @@ import unittest
 from zoneinfo import ZoneInfo
 
 from scripts import sync_odds
+from scripts.merge_odds_publish import merge_odds, merge_cache
 
 
 class OddsSyncTests(unittest.TestCase):
@@ -147,6 +148,54 @@ class OddsSyncTests(unittest.TestCase):
         _, result = sync_odds.run(data, cache, self.now, lambda sport: called.append(sport))
         self.assertEqual(called, [])
         self.assertEqual(len(result["calls"]), 2)
+
+    def test_merge_odds_preserves_real_1x2_and_totals_markets(self):
+        target = {"matches": [{"id": "p1-porto"}]}
+        snapshot = {
+            "oddsUpdatedAt": "2026-12-28T08:00:00Z",
+            "oddsSource": "The Odds API",
+            "oddsToday": {"matchesUpdated": 1},
+            "matches": [{
+                "id": "p1-porto",
+                "odds": {
+                    "updatedAt": "2026-12-28T08:00:00Z",
+                    "source": "The Odds API",
+                    "bookmakers": [{"markets": {
+                        "h2h": {"outcomes": [
+                            {"name": "Porto", "price": 1.8},
+                            {"name": "Draw", "price": 3.4},
+                            {"name": "Nacional", "price": 4.5},
+                        ]},
+                        "totals": {"outcomes": [
+                            {"name": "Over", "point": 2.5, "price": 1.9},
+                            {"name": "Under", "point": 2.5, "price": 1.95},
+                        ]},
+                    }}],
+                },
+            }],
+        }
+        self.assertEqual(merge_odds(target, snapshot), 1)
+        self.assertIn("h2h", target["matches"][0]["odds"]["bookmakers"][0]["markets"])
+        self.assertIn("totals", target["matches"][0]["odds"]["bookmakers"][0]["markets"])
+        self.assertEqual(target["oddsUpdatedAt"], snapshot["oddsUpdatedAt"])
+
+    def test_merge_odds_does_not_replace_newer_prices(self):
+        target = {"matches": [{"id": "p1-porto", "odds": {
+            "updatedAt": "2026-12-28T09:00:00Z", "source": "new",
+            "bookmakers": [{"markets": {"h2h": {"outcomes": []}}}],
+        }}]}
+        snapshot = {"matches": [{"id": "p1-porto", "odds": {
+            "updatedAt": "2026-12-28T08:00:00Z", "source": "old",
+            "bookmakers": [{"markets": {"h2h": {"outcomes": []}}}],
+        }}]}
+        self.assertEqual(merge_odds(target, snapshot), 0)
+        self.assertEqual(target["matches"][0]["odds"]["source"], "new")
+
+    def test_merge_odds_cache_rejects_more_than_three_calls_or_six_credits(self):
+        with self.assertRaisesRegex(RuntimeError, "3 chamadas"):
+            merge_cache({}, {"quotaDate": "2026-12-28", "calls": [{}, {}, {}, {}], "creditsUsed": 0})
+        with self.assertRaisesRegex(RuntimeError, "6 créditos"):
+            merge_cache({}, {"quotaDate": "2026-12-28", "calls": [], "creditsUsed": 7})
 
     def test_rotation_distributes_coverage_over_league_set(self):
         active = {code: 1 for code in sync_odds.SUPPORTED}
