@@ -331,10 +331,27 @@ def attach_cached_injuries(data):
     attached = 0
     fixture_map = cache.get("fixtureMap") or {}
     injuries = cache.get("injuriesByFixture") or {}
+    day_schedule = (cache.get("scheduleByDate") or {}).get(query_date) or []
     for match in data.get("matches") or []:
         if local_date(match.get("date")) != query_date:
             continue
-        mapping = fixture_map.get(str(match.get("id"))) or {}
+        match_key = str(match.get("id"))
+        mapping = fixture_map.get(match_key) or {}
+        if not mapping and day_schedule:
+            found = find_calendar_fixture(match, day_schedule, LEAGUE_IDS)
+            if found:
+                fixture = found.get("fixture") or {}
+                teams = found.get("teams") or {}
+                league = found.get("league") or {}
+                mapping = {
+                    "fixtureId": fixture.get("id"),
+                    "date": fixture.get("date"),
+                    "leagueId": league.get("id"),
+                    "apiHome": (teams.get("home") or {}).get("name"),
+                    "apiAway": (teams.get("away") or {}).get("name"),
+                }
+                if mapping.get("fixtureId") is not None:
+                    fixture_map[match_key] = mapping
         fixture_id = mapping.get("fixtureId") or (match.get("live") or {}).get("fixtureId")
         if fixture_id is None:
             continue

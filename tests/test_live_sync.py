@@ -225,11 +225,16 @@ class InjuriesIntegrationTests(unittest.TestCase):
                 "requestCounts": {"injuries": 0},
                 "dailyRequests": 0,
                 "fixtureMap": {"m1": {"fixtureId": 101}},
+                "scheduleByDate": {"2026-12-28": [{
+                    "fixture": {"id": 102, "date": "2026-12-28T12:55:00Z"},
+                    "league": {"id": 94},
+                    "teams": {"home": {"name": "Team B"}, "away": {"name": "Team C"}},
+                }]},
                 "injuriesByFixture": {},
             }
             data = {"matches": [
-                {"id": "m1", "date": "2026-12-28T12:30:00Z", "status": "TIMED"},
-                {"id": "m2", "date": "2026-12-28T12:55:00Z", "status": "TIMED"},
+                {"id": "m1", "date": "2026-12-28T12:30:00Z", "home": "Team A", "away": "Team X", "status": "TIMED"},
+                {"id": "m2", "date": "2026-12-28T12:55:00Z", "home": "Team B", "away": "Team C", "status": "TIMED"},
             ]}
             window = live_sync.match_window(data)
             self.assertEqual(len(window), 1, "só o jogo dentro de T-40 entra na consulta")
@@ -244,7 +249,8 @@ class InjuriesIntegrationTests(unittest.TestCase):
                 request.assert_called_once_with("injuries", {"ids": "101", "timezone": "Europe/Lisbon"}, bucket="injuries")
             self.assertEqual(live_sync.attach_cached_injuries(data), 1)
             self.assertEqual(data["matches"][0]["absences"][0]["player"], "Player One")
-            self.assertIsNone(data["matches"][1].get("absences"))
+            self.assertEqual(data["matches"][1]["absences"], [], "fixtures do mesmo dia também recebem estado vazio confirmado")
+            self.assertEqual(data["matches"][1]["absencesSource"], "API-Football")
             self.assertTrue(data["hasAbsenceData"])
             with patch.object(live_sync, "request_json") as request:
                 self.assertEqual(live_sync.fetch_daily_injuries(data, window), 0)
