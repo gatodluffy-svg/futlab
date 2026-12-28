@@ -224,7 +224,7 @@ class InjuriesIntegrationTests(unittest.TestCase):
             live_sync.cache = {
                 "requestCounts": {"injuries": 0},
                 "dailyRequests": 0,
-                "fixtureMap": {"m1": {"fixtureId": 101}, "m2": {"fixtureId": 102}},
+                "fixtureMap": {"m2": {"fixtureId": 102}},
                 "injuriesMatchMap": {},
                 "injuriesByFixture": {},
             }
