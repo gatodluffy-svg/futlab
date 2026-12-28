@@ -224,17 +224,12 @@ class InjuriesIntegrationTests(unittest.TestCase):
             live_sync.cache = {
                 "requestCounts": {"injuries": 0},
                 "dailyRequests": 0,
-                "fixtureMap": {"m1": {"fixtureId": 101}},
-                "scheduleByDate": {"2026-12-28": [{
-                    "fixture": {"id": 102, "date": "2026-12-28T12:55:00Z"},
-                    "league": {"id": 94},
-                    "teams": {"home": {"name": "Team B"}, "away": {"name": "Team C"}},
-                }]},
+                "fixtureMap": {"m1": {"fixtureId": 101}, "m2": {"fixtureId": 102}},
                 "injuriesByFixture": {},
             }
             data = {"matches": [
                 {"id": "m1", "date": "2026-12-28T12:30:00Z", "home": "Team A", "away": "Team X", "status": "TIMED"},
-                {"id": "m2", "date": "2026-12-28T12:55:00Z", "home": "Team B", "away": "Team C", "status": "TIMED"},
+                {"id": "m2", "date": "2026-12-28T12:45:00Z", "home": "Team B", "away": "Team C", "status": "TIMED"},
             ]}
             window = live_sync.match_window(data)
             self.assertEqual(len(window), 1, "só o jogo dentro de T-40 entra na consulta")
