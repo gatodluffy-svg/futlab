@@ -1,6 +1,12 @@
 name: Atualizar FutLab com jogos reais
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/sync_live_scores.py"
+      - ".github/workflows/atualizar-jogos-reais.yml"
   schedule:
     - cron: "0 * * * *"
 permissions:
