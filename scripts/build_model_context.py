@@ -151,26 +151,30 @@ def get_supabase_history(url, key, opener=urllib.request.urlopen):
     if not url or not key:
         return []
     endpoint = url.rstrip("/") + "/rest/v1/futlab_match_history"
-    params = urllib.parse.urlencode({
-        "select": "match_id,league_code,kickoff,home_team,away_team,home_score,away_score,statistics",
-        "order": "kickoff.asc",
-    })
     rows = []
     start = 0
     while True:
+        params = urllib.parse.urlencode({
+            "select": "match_id,league_code,kickoff,home_team,away_team,home_score,away_score,statistics",
+            "order": "kickoff.asc",
+            "limit": PAGE_SIZE,
+            "offset": start,
+        })
         request = urllib.request.Request(
             endpoint + "?" + params,
             headers={
                 "apikey": key,
                 "Authorization": "Bearer " + key,
-                "Range-Unit": "items",
-                "Range": f"{start}-{start + PAGE_SIZE - 1}",
                 "Accept": "application/json",
                 "User-Agent": USER_AGENT,
             },
         )
         with opener(request, timeout=30) as response:
-            batch = json.loads(response.read().decode("utf-8"))
+            raw = response.read()
+            if not raw:
+                status = getattr(response, "status", "unknown")
+                raise RuntimeError(f"Supabase devolveu corpo vazio na leitura do histórico (HTTP {status}, offset {start}).")
+            batch = json.loads(raw.decode("utf-8"))
         if not isinstance(batch, list):
             raise RuntimeError("Supabase devolveu um formato de histórico inesperado.")
         rows.extend(batch)
@@ -178,7 +182,6 @@ def get_supabase_history(url, key, opener=urllib.request.urlopen):
             break
         start += PAGE_SIZE
     return rows
-
 
 def stat_for(statistics, team):
     key = normalize_name(team)
