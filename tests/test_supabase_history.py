@@ -107,6 +107,25 @@ class SupabaseHistoryTests(unittest.TestCase):
         self.assertEqual(count_again, 0)
         self.assertEqual(upsert.call_count, 1)
 
+    def test_force_backfill_resends_every_current_season_row_even_with_old_sent_hashes_and_marker(self):
+        old_current = {**self.match, "id": "p1-old", "date": "2026-08-08T10:00:00Z"}
+        state = {
+            "sent": {
+                "p1-old": {"fingerprint": "stale", "kickoff": "2026-08-08T10:00:00+00:00"},
+                "p1-123": {"fingerprint": "stale", "kickoff": "2026-12-28T10:00:00+00:00"},
+            },
+            "backfilledSeasons": {"2026": {"completedAt": "2026-12-27T00:00:00+00:00"}},
+        }
+        with patch.object(history, "request_upsert", return_value=201) as upsert:
+            count, state, _ = history.run(
+                {"currentSeason": 2026, "matches": [old_current, self.match]},
+                state, self.now, "https://example.supabase.co", "server-secret",
+                backfill_season=2026, force_backfill=True,
+            )
+        self.assertEqual(count, 2)
+        self.assertEqual(upsert.call_count, 1)
+        self.assertEqual(state["backfilledSeasons"]["2026"]["upsertedMatches"], 2)
+
     def test_backfill_rejects_a_season_other_than_current_data_season(self):
         with self.assertRaisesRegex(ValueError, "difere de data.json.currentSeason"):
             history.run(
