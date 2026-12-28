@@ -128,3 +128,30 @@ global.FutLabCalendarMatches = [];
 assert.equal(window.FutLabRestDaysFromCalendar(
   { id: "no-rest-data", date: "2027-01-01T20:00:00Z" }, "Casa Teste"
 ), null, "sem jogo anterior oficial em data.json o descanso fica desconhecido");
+
+
+// Fallback without PitchAPI keeps the original 1X2 probabilities but adjusts goal lambdas for short rest.
+global.FutLabModelContext = { teams: {}, weather: {} };
+global.FutLabTeamStats = {};
+global.FutLabCalendarMatches = [
+  { id: "last-home", date: "2026-12-30T20:00:00Z", home: "Casa Fallback", away: "Outro", status: "FINISHED", hg: 2, ag: 1 },
+  { id: "last-away", date: "2026-12-27T20:00:00Z", home: "Outro", away: "Fora Fallback", status: "FINISHED", hg: 0, ag: 1 }
+];
+const fallbackMatch = { id: "fallback-fatigue", league: "L1", home: "Casa Fallback", away: "Fora Fallback", date: "2027-01-01T20:00:00Z" };
+const fallbackInput = { probs: [0, 100, 0], lh: 2, la: 1, over25: 0.3, btts: 0.4 };
+const restedFallback = window.FutLabTop3(fallbackMatch, fallbackInput, false);
+global.FutLabCalendarMatches = [
+  { id: "last-home", date: "2026-12-31T20:00:00Z", home: "Casa Fallback", away: "Outro", status: "FINISHED", hg: 2, ag: 1 },
+  { id: "last-away", date: "2026-12-27T20:00:00Z", home: "Outro", away: "Fora Fallback", status: "FINISHED", hg: 0, ag: 1 }
+];
+const tiredFallback = window.FutLabTop3(fallbackMatch, fallbackInput, false);
+assert.equal(tiredFallback.find(x => x.market === "Resultado").prob, 100,
+  "fadiga não altera as probabilidades 1X2 base quando falta PitchAPI");
+assert.ok(
+  tiredFallback.find(x => x.market === "Golos casa · 1+")?.prob <
+  restedFallback.find(x => x.market === "Golos casa · 1+")?.prob,
+  "fallback reduz apenas a probabilidade de golos da equipa com descanso inferior a quatro dias"
+);
+assert.ok(tiredFallback.some(x => x.reason.includes("Fadiga:")),
+  "o ajuste de fadiga no fallback é explicitado");
+global.FutLabCalendarMatches = [];
