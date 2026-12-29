@@ -43,8 +43,7 @@ NOW = datetime.datetime.now(UTC)
 TODAY = NOW.date().isoformat()
 LIVE_WINDOW_SECONDS = 3 * 60 * 60
 LINEUP_LOOKAHEAD_SECONDS = 40 * 60
-INJURIES_START_MINUTE_UTC = 8 * 60 + 30
-INJURIES_END_MINUTE_UTC = 13 * 60 + 30
+INJURIES_WINDOWS_UTC = ((11 * 60 + 30, 12 * 60 + 30), (16 * 60 + 30, 17 * 60 + 30))
 LIVE_KICKOFF_LEAD_SECONDS = 10 * 60
 API_LEAGUE_BY_CODE = {"P1": 94, "E0": 39, "SP1": 140, "I1": 135, "D1": 78, "F1": 61}
 MAX_IDS_PER_REQUEST = 20
@@ -98,6 +97,7 @@ def initialize_cache():
         cache["lineupChecks"] = {}
         cache["injuriesByFixture"] = {}
         cache["injuriesFetchedDate"] = None
+        cache["injuriesFetchedSlots"] = []
         cache["injuriesForDate"] = None
         cache["injuriesFetchedAt"] = None
         cache["injuriesMatchMap"] = {}
@@ -121,6 +121,7 @@ def initialize_cache():
     cache.setdefault("fixtureDetails", {})
     cache.setdefault("injuriesByFixture", {})
     cache.setdefault("injuriesFetchedDate", None)
+    cache.setdefault("injuriesFetchedSlots", [])
     cache.setdefault("injuriesForDate", None)
     cache.setdefault("injuriesFetchedAt", None)
     cache.setdefault("injuriesMatchMap", {})
@@ -268,22 +269,32 @@ def map_fixtures(window):
     return fixture_map
 
 
-def injury_query_window(now=None):
-    """Allow the one daily injury snapshot only between 08:30 and 13:30 UTC."""
+def injury_query_slot(now=None):
+    """Return the active daily snapshot slot (midday or late afternoon, UTC)."""
     now = now or NOW
     minute = now.hour * 60 + now.minute
-    return INJURIES_START_MINUTE_UTC <= minute <= INJURIES_END_MINUTE_UTC
+    for index, (start, end) in enumerate(INJURIES_WINDOWS_UTC, start=1):
+        if start <= minute <= end:
+            return str(index)
+    return None
+
+
+def injury_query_window(now=None):
+    return injury_query_slot(now) is not None
 
 
 def fetch_daily_injuries(data, window=None):
-    """Fetch one date-wide /injuries snapshot in the morning, independent of T-40."""
-    if cache.get("injuriesFetchedDate") == TODAY:
+    """Fetch up to two date-wide injury snapshots, one in each fixed UTC window."""
+    slot = injury_query_slot(NOW)
+    if slot is None:
+        print("Consulta de ausências fora das janelas 11:30–12:30 e 16:30–17:30 UTC; sem pedido.")
         return 0
-    if not injury_query_window(NOW):
-        print("Consulta diária de ausências fora da janela 08:30–13:30 UTC; sem pedido.")
+    fetched_slots = cache.setdefault("injuriesFetchedSlots", [])
+    if slot in fetched_slots:
+        print(f"Consulta de ausências da janela {slot} já consumida hoje.")
         return 0
     if int(cache.get("requestCounts", {}).get("injuries", 0) or 0) >= CATEGORY_LIMITS.get("injuries", 0):
-        print("Consulta diária de ausências já consumida; cache preservada.")
+        print("Limite diário de consultas de ausências já consumido; cache preservada.")
         return 0
 
     query_date = NOW.astimezone(LISBON).date().isoformat()
@@ -300,9 +311,6 @@ def fetch_daily_injuries(data, window=None):
         print("Falha ao consultar ausências API-Football:", str(error)[:180])
         return 0
 
-    # Keep only the six leagues used by FutLab. The date-wide endpoint returns
-    # fixture + team + league with each player record, so no extra fixture call
-    # is needed to associate a player with a calendar match.
     rows = [
         row for row in response or []
         if (row.get("league") or {}).get("id") in LEAGUE_IDS
@@ -332,6 +340,7 @@ def fetch_daily_injuries(data, window=None):
             match_map[key] = {"fixtureId": fixture_id, "date": fixture.get("date"), "leagueId": league_id}
             break
 
+    fetched_slots.append(slot)
     cache["injuriesFetchedDate"] = TODAY
     cache["injuriesForDate"] = query_date
     cache["injuriesFetchedAt"] = NOW.isoformat()
@@ -339,7 +348,7 @@ def fetch_daily_injuries(data, window=None):
     print(
         f"Ausências API-Football: {count} jogadores em "
         f"{len(cache['injuriesByFixture'])} jogos · {mapped} jogos FutLab associados "
-        f"({query_date}) · 1 consulta diária."
+        f"({query_date}) · consulta diária {slot}/2."
     )
     return count
 
