@@ -45,6 +45,18 @@ def merge_live_payload(snapshot, latest):
                 target["absencesUpdatedAt"] = source_absences_stamp
                 target["absencesSource"] = source.get("absencesSource", "API-Football")
 
+    source_rest_stamp = str(snapshot.get("apiFootballRestUpdatedAt") or "")
+    latest_rest_stamp = str(latest.get("apiFootballRestUpdatedAt") or "")
+    if source_rest_stamp and source_rest_stamp >= latest_rest_stamp:
+        for key in (
+            "apiFootballRecentFixtures",
+            "apiFootballLastPlayedByMatch",
+            "apiFootballRestUpdatedAt",
+            "apiFootballRestRange",
+        ):
+            if key in snapshot:
+                latest[key] = snapshot[key]
+
     source_stamp = str(snapshot.get("liveUpdatedAt") or "")
     latest_stamp = str(latest.get("liveUpdatedAt") or "")
     if source_stamp >= latest_stamp and source_stamp:

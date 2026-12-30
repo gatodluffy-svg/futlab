@@ -43,6 +43,7 @@ NOW = datetime.datetime.now(UTC)
 TODAY = NOW.date().isoformat()
 LIVE_WINDOW_SECONDS = 3 * 60 * 60
 LINEUP_LOOKAHEAD_SECONDS = 40 * 60
+FIXTURE_HISTORY_DAYS = 7
 INJURIES_LOOKAHEAD_MIN_SECONDS = 5 * 60
 INJURIES_LOOKAHEAD_MAX_SECONDS = 15 * 60
 API_LEAGUE_BY_CODE = {"P1": 94, "E0": 39, "SP1": 140, "I1": 135, "D1": 78, "F1": 61}
@@ -115,6 +116,10 @@ def initialize_cache():
     cache.setdefault("dailyRequests", 0)
     cache.setdefault("requestCounts", {})
     cache.setdefault("scheduleByDate", {})
+    cache.setdefault("fixtureHistoryFetchedDate", None)
+    cache.setdefault("fixtureHistoryRange", {})
+    cache.setdefault("teamLastPlayed", {})
+    cache.setdefault("recentFinishedFixtures", [])
     cache.setdefault("lineupChecks", {})
     cache.setdefault("fixtureMap", {})
     cache.setdefault("fixtureStats", {})
@@ -192,51 +197,168 @@ def match_window(data):
     return selected
 
 
-def fetch_schedules(window):
-    """Fetch one date-wide API-Football schedule only when a match is near."""
+def fetch_schedules(window, data):
+    """Reuse one seven-day /fixtures range for line-up mapping and all-competition rest history."""
     dates = sorted({
         local_date(match.get("date"))
         for match, _, _ in window
         if local_date(match.get("date"))
     })
-    for day in dates:
-        if day in cache["scheduleByDate"]:
-            continue
+    if not dates:
+        return
+    today_local = NOW.astimezone(LISBON).date()
+    end_day = max([today_local.isoformat(), *dates])
+    from_day = (
+        datetime.date.fromisoformat(end_day) - datetime.timedelta(days=FIXTURE_HISTORY_DAYS - 1)
+    ).isoformat()
+    requested_range = {"from": from_day, "to": end_day}
+    cached_range = cache.get("fixtureHistoryRange") or {}
+    required_days_cached = all(day in cache.get("scheduleByDate", {}) for day in dates)
+    history_ready = (
+        cache.get("fixtureHistoryFetchedDate") == TODAY
+        and cached_range.get("from") == from_day
+        and cached_range.get("to") == end_day
+        and required_days_cached
+    )
+    if not history_ready:
         try:
             rows = request_json(
                 "fixtures",
-                {"date": day, "timezone": "Europe/Lisbon"},
+                {"from": from_day, "to": end_day, "timezone": "Europe/Lisbon"},
                 bucket="schedule",
             )
         except BudgetExhausted as error:
             print("Calendário API-Football ignorado:", error)
-            break
+            update_api_football_rest_context(data)
+            return
         except Exception as error:
             print("Falha ao obter calendário API-Football:", str(error)[:180])
-            continue
+            update_api_football_rest_context(data)
+            return
 
-        compact = []
-        for row in rows:
-            league_id = (row.get("league") or {}).get("id")
+        schedules = {}
+        team_last_played = cache.setdefault("teamLastPlayed", {})
+        recent_by_id = {
+            str(item.get("id")): item
+            for item in cache.get("recentFinishedFixtures", [])
+            if isinstance(item, dict) and item.get("id") is not None
+        }
+        for row in rows or []:
             fixture = row.get("fixture") or {}
             teams = row.get("teams") or {}
+            league = row.get("league") or {}
+            goals = row.get("goals") or {}
             home = (teams.get("home") or {}).get("name")
             away = (teams.get("away") or {}).get("name")
-            if league_id not in LEAGUE_IDS or not fixture.get("id") or not home or not away:
+            fixture_id = fixture.get("id")
+            kickoff = parse_dt(fixture.get("date"))
+            day = local_date(fixture.get("date"))
+            if not fixture_id or not day or not home or not away or not kickoff:
                 continue
-            compact.append({
-                "fixture": {"id": fixture["id"], "date": fixture.get("date")},
-                "league": {"id": league_id},
-                "teams": {"home": {"name": home}, "away": {"name": away}},
-            })
-        cache["scheduleByDate"][day] = compact
-        print(f"Calendário API-Football {day}: {len(compact)} jogos das ligas acompanhadas.")
+            if league.get("id") in LEAGUE_IDS:
+                schedules.setdefault(day, []).append({
+                    "fixture": {"id": fixture_id, "date": fixture.get("date"),
+                                "status": (fixture.get("status") or {}).get("short")},
+                    "league": {"id": league.get("id")},
+                    "teams": {"home": {"name": home}, "away": {"name": away}},
+                })
+            status = str((fixture.get("status") or {}).get("short") or "").upper()
+            if status not in FINISHED_STATUSES or kickoff > NOW:
+                continue
+            try:
+                home_score, away_score = int(goals.get("home")), int(goals.get("away"))
+            except (TypeError, ValueError):
+                continue
+            fixture_key = "api-" + str(fixture_id)
+            recent_by_id[fixture_key] = {
+                "id": fixture_key, "fixtureId": fixture_id, "date": fixture.get("date"),
+                "home": home, "away": away, "status": "FINISHED",
+                "hg": home_score, "ag": away_score, "leagueId": league.get("id"),
+            }
+            for team in (home, away):
+                previous = parse_dt(team_last_played.get(team))
+                if previous is None or kickoff > previous:
+                    team_last_played[team] = kickoff.isoformat()
 
-    # Keep only a small rolling schedule cache.
-    if len(cache["scheduleByDate"]) > 4:
-        keep = sorted(cache["scheduleByDate"])[-4:]
+        history_cutoff = NOW - datetime.timedelta(days=30)
+        recent_finished = []
+        for item in recent_by_id.values():
+            stamp = parse_dt(item.get("date"))
+            if stamp and stamp >= history_cutoff:
+                recent_finished.append(item)
+        recent_finished.sort(key=lambda item: item.get("date") or "")
+        cache["recentFinishedFixtures"] = recent_finished
+        cache["scheduleByDate"].update(schedules)
+        for day in dates:
+            cache["scheduleByDate"].setdefault(day, [])
+        cache["fixtureHistoryFetchedDate"] = TODAY
+        cache["fixtureHistoryRange"] = requested_range
+        print(
+            f"Calendário API-Football {from_day}–{end_day}: "
+            f"{len(rows or [])} jogos em todas as competições · "
+            f"{sum(len(items) for items in schedules.values())} jogos das ligas acompanhadas."
+        )
+
+    if len(cache["scheduleByDate"]) > 10:
+        keep = sorted(cache["scheduleByDate"])[-10:]
         cache["scheduleByDate"] = {day: cache["scheduleByDate"][day] for day in keep}
+    update_api_football_rest_context(data)
 
+
+def update_api_football_rest_context(data):
+    """Attach the latest official all-competition fixture date to each nearby calendar match."""
+    history = cache.get("recentFinishedFixtures") or []
+    team_last_played = cache.get("teamLastPlayed") or {}
+    date_range = cache.get("fixtureHistoryRange") or {}
+    if not date_range.get("from") or not date_range.get("to"):
+        return 0
+    recent_rows = []
+    for item in history:
+        stamp = parse_dt(item.get("date"))
+        if stamp:
+            recent_rows.append((stamp, item))
+    cached_team_dates = []
+    for team, value in team_last_played.items():
+        stamp = parse_dt(value)
+        if stamp:
+            cached_team_dates.append((stamp, team))
+    result = {}
+    for match in data.get("matches") or []:
+        match_day = local_date(match.get("date"))
+        kickoff = parse_dt(match.get("date"))
+        if not kickoff or not match_day or not (date_range["from"] <= match_day <= date_range["to"]):
+            continue
+        if str(match.get("status") or "").upper() in {
+            "FINISHED", "AWARDED", "CANCELLED", "CANCELED", "POSTPONED"
+        }:
+            continue
+        record = {}
+        for side in ("home", "away"):
+            team_name = match.get(side)
+            latest = None
+            for stamp, item in recent_rows:
+                if stamp >= kickoff:
+                    continue
+                if same_team(team_name, item.get("home")) or same_team(team_name, item.get("away")):
+                    if latest is None or stamp > latest:
+                        latest = stamp
+            for stamp, api_team in cached_team_dates:
+                if stamp < kickoff and same_team(team_name, api_team):
+                    if latest is None or stamp > latest:
+                        latest = stamp
+            if latest is not None:
+                record[side] = latest.isoformat()
+        if record:
+            result[str(match.get("id"))] = record
+    data["apiFootballRecentFixtures"] = history
+    data["apiFootballLastPlayedByMatch"] = result
+    data["apiFootballRestUpdatedAt"] = NOW.isoformat()
+    data["apiFootballRestRange"] = date_range
+    print(
+        f"Descanso API-Football: {len(result)} jogos associados · "
+        f"{len(history)} resultados oficiais de todas as competições disponíveis."
+    )
+    return len(result)
 
 def map_fixtures(window):
     fixture_map = cache["fixtureMap"]
@@ -827,7 +949,7 @@ def main():
         }, ensure_ascii=False))
         return
 
-    fetch_schedules(window)
+    fetch_schedules(window, data)
     map_fixtures(window)
     attach_cached_injuries(data)
     lineup_updates = fetch_pre_match_lineups(window, data)

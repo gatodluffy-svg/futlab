@@ -86,6 +86,18 @@ def merge_live_data(target, source):
         if key in source:
             target[key] = source[key]
 
+    source_rest_stamp = str(source.get("apiFootballRestUpdatedAt") or "")
+    target_rest_stamp = str(target.get("apiFootballRestUpdatedAt") or "")
+    if source_rest_stamp and source_rest_stamp >= target_rest_stamp:
+        for key in (
+            "apiFootballRecentFixtures",
+            "apiFootballLastPlayedByMatch",
+            "apiFootballRestUpdatedAt",
+            "apiFootballRestRange",
+        ):
+            if key in source:
+                target[key] = source[key]
+
     source_absences_stamp = str(source.get("absencesUpdatedAt") or "")
     target_absences_stamp = str(target.get("absencesUpdatedAt") or "")
     if source_absences_stamp and source_absences_stamp >= target_absences_stamp:

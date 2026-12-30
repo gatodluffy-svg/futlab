@@ -98,30 +98,61 @@ function formModel(data,match){
  return {ready:true,h,a,lh,la,probs:{home,draw,away,over,under:1-over}};
 }
 function medianValue(values){const v=values.filter(Number.isFinite).sort((a,b)=>a-b);if(!v.length)return null;const m=Math.floor(v.length/2);return v.length%2?v[m]:(v[m-1]+v[m])/2;}
-function marketOdds(odds,key,match){
- const books=odds&&Array.isArray(odds.bookmakers)?odds.bookmakers:[],outcomes={home:[],draw:[],away:[],over:[],under:[]},best={home:0,draw:0,away:0,over:0,under:0};
- for(const book of books){
-  const market=book.markets&&book.markets[key];if(!market)continue;
-  const raw={};
-  for(const item of market.outcomes||[]){
-   const price=Number(item.price);if(!Number.isFinite(price)||price<=1)continue;
-   if(key==="h2h"){
-    if(teamIs(item.name,match.home))raw.home=price;
-    else if(teamIs(item.name,match.away))raw.away=price;
-    else if(String(item.name).toLowerCase()==="draw")raw.draw=price;
-   }else if(key==="totals"&&Math.abs(Number(item.point)-2.5)<.001){
-    if(String(item.name).toLowerCase()==="over")raw.over=price;
-    if(String(item.name).toLowerCase()==="under")raw.under=price;
-   }
-  }
-  const keys=key==="h2h"?["home","draw","away"]:["over","under"];
-  if(keys.every(k=>raw[k]>1)){
-   const sum=keys.reduce((s,k)=>s+1/raw[k],0);
-   keys.forEach(k=>{outcomes[k].push((1/raw[k])/sum);best[k]=Math.max(best[k],raw[k]);});
+function bookmakerPriority(book){
+ const key=String(book&&book.key||"").trim().toLowerCase(),title=String(book&&book.title||"").trim().toLowerCase();
+ if(key==="betclic_pt")return 0;
+ if(key==="betclic")return 1;
+ if(key==="betclic_fr")return 2;
+ return key.includes("betclic")||title.includes("betclic")?3:Infinity;
+}
+function averageOdds(values){const v=values.filter(Number.isFinite);return v.length?v.reduce((sum,value)=>sum+value,0)/v.length:null;}
+function completeMarket(book,key,match){
+ const market=book.markets&&book.markets[key];if(!market)return null;
+ const raw={};
+ for(const item of market.outcomes||[]){
+  const price=Number(item.price);if(!Number.isFinite(price)||price<=1)continue;
+  if(key==="h2h"){
+   if(teamIs(item.name,match.home))raw.home=price;
+   else if(teamIs(item.name,match.away))raw.away=price;
+   else if(String(item.name||"").toLowerCase()==="draw")raw.draw=price;
+  }else if(key==="totals"&&Math.abs(Number(item.point)-2.5)<.001){
+   if(String(item.name||"").toLowerCase()==="over")raw.over=price;
+   if(String(item.name||"").toLowerCase()==="under")raw.under=price;
   }
  }
- const consensus={};Object.keys(outcomes).forEach(k=>{consensus[k]=medianValue(outcomes[k]);});
- return {prob:consensus,best,books:books.length};
+ const keys=key==="h2h"?["home","draw","away"]:["over","under"];
+ if(!keys.every(item=>raw[item]>1))return null;
+ const sum=keys.reduce((total,item)=>total+1/raw[item],0),fair={};
+ keys.forEach(item=>fair[item]=(1/raw[item])/sum);
+ return {raw,fair,bookmaker:book.title||book.key||"Casa"};
+}
+function marketOdds(odds,key,match){
+ const books=odds&&Array.isArray(odds.bookmakers)?odds.bookmakers:[];
+ const keys=key==="h2h"?["home","draw","away"]:["over","under"];
+ const betclic=books.map((book,index)=>({book,index,priority:bookmakerPriority(book),updated:Date.parse(book.lastUpdate||"")||0}))
+  .filter(item=>Number.isFinite(item.priority))
+  .sort((a,b)=>a.priority-b.priority||b.updated-a.updated||a.index-b.index);
+ for(const entry of betclic){
+  const selected=completeMarket(entry.book,key,match);
+  if(selected)return {prob:selected.fair,best:selected.raw,source:"Betclic",bookmaker:selected.bookmaker,books:books.length};
+ }
+ const prices=Object.fromEntries(keys.map(item=>[item,[]]));
+ const probabilities=Object.fromEntries(keys.map(item=>[item,[]]));
+ for(const book of books){
+  if(Number.isFinite(bookmakerPriority(book)))continue;
+  const selected=completeMarket(book,key,match);
+  if(!selected)continue;
+  keys.forEach(item=>{
+   prices[item].push(selected.raw[item]);
+   probabilities[item].push(selected.fair[item]);
+  });
+ }
+ const best={},prob={};
+ keys.forEach(item=>{
+  best[item]=averageOdds(prices[item]);
+  prob[item]=averageOdds(probabilities[item]);
+ });
+ return {prob,best,source:"Média do mercado",bookmaker:"Média do mercado",books:books.length};
 }
 function lineupImpact(data,match){
  const lines=match.lineups||((match.live||{}).lineups)||[];
@@ -152,7 +183,7 @@ function valueCard(wrap,match,data){
   if(!model.ready)card.append(el("p","mc-value-note","Amostra de forma insuficiente: são necessários pelo menos três jogos anteriores por equipa."));
   wrap.append(card);return;
  }
- card.append(el("p","mc-muted","Fonte: The Odds API · "+(odds.updatedAt?new Date(odds.updatedAt).toLocaleString("pt-PT"):"hora indisponível")+" · consenso sem margem calculado por mediana entre casas."));
+ card.append(el("p","mc-muted","Fonte: The Odds API · "+(odds.updatedAt?new Date(odds.updatedAt).toLocaleString("pt-PT"):"hora indisponível")+" · Betclic prioritária; média do mercado apenas quando o mercado ainda não está disponível na Betclic."));
  if(!main){
   card.append(el("p","mc-value-status","Sem amostra suficiente para estimar probabilidades próprias. As odds são apresentadas, mas não é atribuído valor."));
   wrap.append(card);return;
@@ -171,7 +202,7 @@ function valueCard(wrap,match,data){
   ["Menos de 2,5 golos",probs.under,market25.prob.under,market25.best.under]
  ];
  const grid=el("div","mc-value-grid");
- const header=el("div","mc-value-row mc-value-head");["Mercado","Modelo","Odds","Melhor odd","Valor"].forEach(x=>header.append(el("span","",x)));grid.append(header);
+ const header=el("div","mc-value-row mc-value-head");["Mercado","Modelo","Prob. mercado","Odd utilizada","Valor"].forEach(x=>header.append(el("span","",x)));grid.append(header);
  let any=false;
  for(const [label,p,market,best] of rows){
   const row=el("div","mc-value-row");row.append(el("strong","",label));
@@ -185,7 +216,8 @@ function valueCard(wrap,match,data){
   grid.append(row);
  }
  card.append(grid);
-  const form=el("div","mc-value-form");
+ card.append(el("p","mc-value-note","A odd utilizada é da Betclic quando o mercado está completo; nos restantes casos é usada a média das casas disponíveis."));
+ const form=el("div","mc-value-form");
  const homeStat=el("div","mc-stat"),awayStat=el("div","mc-stat");
  if(model.ready){
  homeStat.append(el("b","",match.home),el("span","",model.h.n+" jogos · "+model.h.gf.toFixed(2)+" marcados / "+(model.h.ga==null?"—":model.h.ga.toFixed(2))+" sofridos por jogo"+(model.h.sotN>=2?" · "+model.h.sot.toFixed(1)+" remates à baliza":"")));
@@ -222,7 +254,10 @@ function render(m,data){
   const card=el("section","mc-card");card.append(el("h2","","Estatísticas"));const grid=el("div","mc-stats");
   const names={possession:"Posse de bola",shotsTotal:"Remates",shotsOnTarget:"Remates à baliza",corners:"Cantos",yellowCards:"Amarelos",redCards:"Vermelhos"};
   Object.keys(names).forEach(key=>{const home=stats.find(row=>row.team===m.home),away=stats.find(row=>row.team===m.away);if(!home||!away||(home[key]==null&&away[key]==null))return;const cell=el("div","mc-stat");cell.append(el("b","",(home[key]==null?"—":home[key])+" – "+(away[key]==null?"—":away[key])),el("span","",names[key]));grid.append(cell);});
-  if(grid.childElementCount){card.append(grid);wrap.append(card);}
+  if(grid.childElementCount){
+    const details=el("details","mc-card mc-extra-details"),summary=el("summary","","Ver estatísticas secundárias do jogo");
+    details.append(summary,grid);wrap.append(details);
+   }
  }
 
  const absences=(Array.isArray(m.absences)?m.absences:[]).filter(item=>item&&item.player&&(item.reason||item.type));

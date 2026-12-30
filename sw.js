@@ -1,4 +1,4 @@
-const CACHE = 'futlab-analysis-20261230-v39';
+const CACHE = 'futlab-analysis-20261230-v40';
 const SHELL = [
   './',
   './manifest.webmanifest',

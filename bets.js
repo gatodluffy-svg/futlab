@@ -560,9 +560,10 @@ g.FutLabRefreshTop3=function(){
  window.FutLabCalendarDataPromise=fetch("data.json",{cache:"no-store"})
   .then(r=>r.ok?r.json():null).then(data=>{
    if(!data||!Array.isArray(data.matches))return null;
-   window.FutLabCalendarMatches=data.matches;
+   const apiHistory=Array.isArray(data.apiFootballRecentFixtures)?data.apiFootballRecentFixtures:[];
+   window.FutLabCalendarMatches=[...data.matches,...apiHistory];
    if(window.FutLabRefreshTop3)window.FutLabRefreshTop3();
-   return data.matches;
+   return window.FutLabCalendarMatches;
   }).catch(()=>null);
 })();
 
