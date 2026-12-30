@@ -1,17 +1,9 @@
 name: FutLab odds (3 chamadas por dia)
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - "scripts/sync_odds.py"
-      - "scripts/live_utils.py"
-      - "scripts/merge_odds_publish.py"
-      - ".github/workflows/odds.yml"
-      - "scripts/sync_live_scores.py"
   schedule:
-    - cron: "17 7,12,17 * * *"
+    - cron: "17 7,12 * * *"
+    - cron: "10 19 * * *"
 permissions:
   contents: write
 concurrency:

@@ -95,6 +95,43 @@ def select_league(active, already_called, day=TODAY):
     return sorted(candidates, key=lambda code: (-active.get(code, 0), rank[code]))[0]
 
 
+def evening_refresh_window(now):
+    """The evening call is reserved for matches about to start, not league rotation."""
+    moment = now.astimezone(UTC)
+    return moment.hour == 19 and moment.minute <= 35
+
+
+def select_evening_league(active, data, now, day=TODAY, lookahead_seconds=4 * 60 * 60):
+    """Choose the league with the most kickoffs in the next four hours, even if queried earlier."""
+    upcoming = {}
+    for match in (data or {}).get("matches") or []:
+        code = match.get("league")
+        if code not in active or local_day(match.get("date")) != day:
+            continue
+        status = str(match.get("status") or "").upper()
+        if status in {"FINISHED", "AWARDED", "CANCELLED", "POSTPONED"}:
+            continue
+        kickoff = parse_dt(match.get("date"))
+        if not kickoff:
+            continue
+        delta = (kickoff - now).total_seconds()
+        if 0 <= delta <= lookahead_seconds:
+            record = upcoming.setdefault(code, {"count": 0, "first": delta})
+            record["count"] += 1
+            record["first"] = min(record["first"], delta)
+
+    if not upcoming:
+        return None
+    rotation = dt.date.fromisoformat(day).toordinal() % len(SUPPORTED)
+    order = list(SUPPORTED)
+    order = order[rotation:] + order[:rotation]
+    rank = {code: index for index, code in enumerate(order)}
+    return min(
+        upcoming,
+        key=lambda code: (-upcoming[code]["count"], upcoming[code]["first"], rank[code]),
+    )
+
+
 def fetch_odds(sport_key):
     query = urllib.parse.urlencode({
         "apiKey": KEY,
@@ -145,9 +182,25 @@ def compact_markets(bookmaker):
     return markets
 
 
+def bookmaker_priority(bookmaker):
+    """Keep Betclic variants ahead of other bookmakers in the compact snapshot."""
+    key = str(bookmaker.get("key") or "").strip().lower()
+    title = str(bookmaker.get("title") or "").strip().lower()
+    if key == "betclic_pt":
+        return 0
+    if key == "betclic":
+        return 1
+    if key == "betclic_fr":
+        return 2
+    if "betclic" in key or "betclic" in title:
+        return 3
+    return 10
+
+
 def compact_event(event, sport_key, fetched_at):
     books = []
-    for bookmaker in (event.get("bookmakers") or [])[:12]:
+    ordered_books = sorted(event.get("bookmakers") or [], key=bookmaker_priority)
+    for bookmaker in ordered_books[:12]:
         markets = compact_markets(bookmaker)
         if markets:
             books.append({
@@ -232,10 +285,17 @@ def run(data=None, cache=None, now=NOW, fetcher=fetch_odds):
             continue
         if entry.get("status") != "success" or entry.get("recovery") or "matchesUpdated" in entry:
             already_called.add(league)
-    league_code = select_league(active, already_called, current_day)
-    if not league_code:
-        print("The Odds API: todas as ligas ativas de hoje já foram consultadas; zero pedidos.")
-        return data, cache
+    evening_refresh = evening_refresh_window(now)
+    if evening_refresh:
+        league_code = select_evening_league(active, data, now, current_day)
+        if not league_code:
+            print("The Odds API: sem jogos acompanhados nas próximas quatro horas; zero pedidos no refresh da tarde.")
+            return data, cache
+    else:
+        league_code = select_league(active, already_called, current_day)
+        if not league_code:
+            print("The Odds API: todas as ligas ativas de hoje já foram consultadas; zero pedidos.")
+            return data, cache
 
     sport_key = SUPPORTED[league_code]
     recovery = any(
@@ -248,6 +308,7 @@ def run(data=None, cache=None, now=NOW, fetcher=fetch_odds):
     attempt = {
         "league": league_code, "sportKey": sport_key, "at": now.isoformat(),
         "status": "attempted", "recovery": recovery,
+        "slot": "evening-refresh" if evening_refresh else "league-rotation",
     }
     # Persist the attempt before making the request, so retries cannot exceed the hard cap.
     cache["calls"].append(attempt)

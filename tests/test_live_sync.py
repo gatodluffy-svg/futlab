@@ -214,54 +214,105 @@ class InjuriesIntegrationTests(unittest.TestCase):
         self.assertNotIn("102", grouped)
         self.assertNotIn("103", grouped)
 
-    def test_daily_injuries_queries_once_per_window_and_attaches_mapped_fixtures(self):
+    def test_daily_injuries_query_at_real_t15_checkpoints_and_attaches_mapped_fixtures(self):
         import datetime
-        now = datetime.datetime(2026, 12, 29, 12, 0, tzinfo=datetime.timezone.utc)
+        first_now = datetime.datetime(2026, 12, 29, 12, 0, tzinfo=datetime.timezone.utc)
         old_now, old_today, old_cache = live_sync.NOW, live_sync.TODAY, live_sync.cache
         try:
-            live_sync.NOW = now
+            live_sync.NOW = first_now
             live_sync.TODAY = "2026-12-29"
-            live_sync.cache = {"requestCounts": {"injuries": 0}, "dailyRequests": 0,
-                "fixtureMap": {"m2": {"fixtureId": 102}}, "injuriesMatchMap": {}, "injuriesByFixture": {}}
+            live_sync.cache = {
+                "requestCounts": {"injuries": 0}, "dailyRequests": 0,
+                "fixtureMap": {
+                    "m1": {"fixtureId": 101},
+                    "m2": {"fixtureId": 102},
+                },
+                "injuriesMatchMap": {}, "injuriesByFixture": {},
+            }
             data = {"matches": [
-                {"id": "m1", "date": "2026-12-29T12:30:00Z", "home": "Team A", "away": "Team X", "league": "P1", "status": "TIMED"},
+                {"id": "m1", "date": "2026-12-29T12:15:00Z", "home": "Team A", "away": "Team X", "league": "P1", "status": "TIMED"},
                 {"id": "m2", "date": "2026-12-29T15:45:00Z", "home": "Team B", "away": "Team C", "league": "P1", "status": "TIMED"},
             ]}
-            response = [{"fixture": {"id": 101, "date": "2026-12-29T12:30:00+00:00"}, "league": {"id": 94},
+            first_response = [{
+                "fixture": {"id": 101, "date": "2026-12-29T12:15:00+00:00"},
+                "league": {"id": 94},
                 "player": {"id": 7, "name": "Player One", "type": "Missing Fixture", "reason": "Knee injury"},
-                "team": {"name": "Team A"}}]
-            with patch.object(live_sync, "request_json", return_value=response) as request:
+                "team": {"name": "Team A"},
+            }]
+            with patch.object(live_sync, "request_json", return_value=first_response) as request:
                 self.assertEqual(live_sync.fetch_daily_injuries(data), 1)
-                request.assert_called_once_with("injuries", {"date": "2026-12-29", "timezone": "Europe/Lisbon"}, bucket="injuries")
+                request.assert_called_once_with(
+                    "injuries", {"date": "2026-12-29", "timezone": "Europe/Lisbon"}, bucket="injuries"
+                )
             self.assertEqual(live_sync.cache["injuriesFetchedSlots"], ["1"])
             self.assertEqual(live_sync.attach_cached_injuries(data), 2)
             self.assertEqual(data["matches"][0]["absences"][0]["player"], "Player One")
-            live_sync.NOW = datetime.datetime(2026, 12, 29, 17, 0, tzinfo=datetime.timezone.utc)
-            with patch.object(live_sync, "request_json", return_value=response) as request:
+
+            live_sync.NOW = datetime.datetime(2026, 12, 29, 15, 30, tzinfo=datetime.timezone.utc)
+            second_response = [{
+                "fixture": {"id": 102, "date": "2026-12-29T15:45:00+00:00"},
+                "league": {"id": 94},
+                "player": {"id": 8, "name": "Player Two", "type": "Questionable", "reason": "Muscle issue"},
+                "team": {"name": "Team B"},
+            }]
+            with patch.object(live_sync, "request_json", return_value=second_response) as request:
                 self.assertEqual(live_sync.fetch_daily_injuries(data), 1)
                 request.assert_called_once()
             self.assertEqual(live_sync.cache["injuriesFetchedSlots"], ["1", "2"])
+            self.assertEqual(live_sync.attach_cached_injuries(data), 2)
+            self.assertEqual(data["matches"][1]["absences"][0]["player"], "Player Two")
+
             with patch.object(live_sync, "request_json") as request:
                 self.assertEqual(live_sync.fetch_daily_injuries(data), 0)
                 request.assert_not_called()
         finally:
             live_sync.NOW, live_sync.TODAY, live_sync.cache = old_now, old_today, old_cache
 
-    def test_daily_injury_query_windows_are_1130_1230_and_1630_1730_utc(self):
+    def test_injury_slots_are_only_open_five_to_fifteen_minutes_before_kickoff(self):
         import datetime
+        data = {"matches": [
+            {"id": "early", "date": "2026-12-29T19:30:00Z", "league": "P1", "status": "TIMED"},
+            {"id": "later", "date": "2026-12-29T20:15:00Z", "league": "E0", "status": "TIMED"},
+        ]}
         cases = [
-            (datetime.datetime(2026, 12, 29, 11, 29, tzinfo=datetime.timezone.utc), None),
-            (datetime.datetime(2026, 12, 29, 11, 30, tzinfo=datetime.timezone.utc), "1"),
-            (datetime.datetime(2026, 12, 29, 12, 30, tzinfo=datetime.timezone.utc), "1"),
-            (datetime.datetime(2026, 12, 29, 12, 31, tzinfo=datetime.timezone.utc), None),
-            (datetime.datetime(2026, 12, 29, 16, 29, tzinfo=datetime.timezone.utc), None),
-            (datetime.datetime(2026, 12, 29, 16, 30, tzinfo=datetime.timezone.utc), "2"),
-            (datetime.datetime(2026, 12, 29, 17, 30, tzinfo=datetime.timezone.utc), "2"),
-            (datetime.datetime(2026, 12, 29, 17, 31, tzinfo=datetime.timezone.utc), None),
+            (datetime.datetime(2026, 12, 29, 19, 14, 59, tzinfo=datetime.timezone.utc), [], None),
+            (datetime.datetime(2026, 12, 29, 19, 15, tzinfo=datetime.timezone.utc), [], "1"),
+            (datetime.datetime(2026, 12, 29, 19, 25, tzinfo=datetime.timezone.utc), [], "1"),
+            (datetime.datetime(2026, 12, 29, 19, 25, 1, tzinfo=datetime.timezone.utc), [], None),
+            (datetime.datetime(2026, 12, 29, 20, 0, tzinfo=datetime.timezone.utc), ["1"], "2"),
+            (datetime.datetime(2026, 12, 29, 20, 10, tzinfo=datetime.timezone.utc), ["1"], "2"),
+            (datetime.datetime(2026, 12, 29, 20, 10, 1, tzinfo=datetime.timezone.utc), ["1"], None),
         ]
-        for moment, expected in cases:
-            with self.subTest(moment=moment):
-                self.assertEqual(live_sync.injury_query_slot(moment), expected)
+        for moment, fetched, expected in cases:
+            with self.subTest(moment=moment, fetched=fetched):
+                self.assertEqual(live_sync.injury_query_slot(moment, data, fetched), expected)
+
+    def test_injuries_do_not_query_outside_a_real_pre_match_window(self):
+        import datetime
+        now = datetime.datetime(2026, 12, 29, 19, 10, tzinfo=datetime.timezone.utc)
+        old_now, old_cache = live_sync.NOW, live_sync.cache
+        try:
+            live_sync.NOW = now
+            live_sync.cache = {"requestCounts": {"injuries": 0}, "dailyRequests": 0, "injuriesFetchedSlots": []}
+            data = {"matches": [
+                {"id": "later", "date": "2026-12-29T20:15:00Z", "league": "E0", "status": "TIMED"}
+            ]}
+            with patch.object(live_sync, "request_json") as request:
+                self.assertEqual(live_sync.fetch_daily_injuries(data), 0)
+                request.assert_not_called()
+        finally:
+            live_sync.NOW, live_sync.cache = old_now, old_cache
+
+    def test_live_poll_only_selects_fixtures_after_kickoff(self):
+        now_match = {"id": "started", "status": "TIMED"}
+        future_match = {"id": "not-started", "status": "TIMED"}
+        finished_match = {"id": "finished", "status": "FINISHED"}
+        window = [
+            (now_match, None, -60),
+            (future_match, None, 300),
+            (finished_match, None, -120),
+        ]
+        self.assertEqual(live_sync.live_matches(window), [now_match])
 
 class LiveMergeTests(unittest.TestCase):
     def test_preserves_live_score_and_official_result_in_new_calendar(self):

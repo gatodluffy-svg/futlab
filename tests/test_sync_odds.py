@@ -212,3 +212,75 @@ class OddsSyncTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OddsPriorityTests(unittest.TestCase):
+    def test_compact_event_keeps_betclic_first_even_when_provider_returns_it_late(self):
+        event = {
+            "id": "event-with-betclic",
+            "commence_time": "2026-12-28T19:30:00Z",
+            "bookmakers": [
+                {
+                    "key": f"book_{index}",
+                    "title": f"Book {index}",
+                    "markets": [{"key": "h2h", "outcomes": [
+                        {"name": "Maritimo", "price": 2.4},
+                        {"name": "Draw", "price": 3.2},
+                        {"name": "Braga", "price": 2.9},
+                    ]}],
+                }
+                for index in range(12)
+            ] + [{
+                "key": "betclic_pt",
+                "title": "Betclic PT",
+                "markets": [{"key": "h2h", "outcomes": [
+                    {"name": "Maritimo", "price": 2.2},
+                    {"name": "Draw", "price": 3.1},
+                    {"name": "Braga", "price": 3.4},
+                ]}],
+            }],
+        }
+        compact = sync_odds.compact_event(event, "soccer_portugal_primeira_liga", "2026-12-28T19:10:00Z")
+        self.assertEqual(len(compact["bookmakers"]), 12)
+        self.assertEqual(compact["bookmakers"][0]["key"], "betclic_pt")
+        self.assertIn("betclic_pt", [book["key"] for book in compact["bookmakers"]])
+
+    def test_evening_refresh_rechecks_the_most_imminent_league_even_if_already_queried(self):
+        now = dt.datetime(2026, 12, 28, 19, 10, tzinfo=dt.timezone.utc)
+        p1_match = {
+            "id": "p1-evening", "league": "P1", "date": "2026-12-28T19:30:00Z",
+            "home": "CS Marítimo", "away": "Sporting Clube de Braga", "status": "TIMED",
+        }
+        e0_match = {
+            "id": "e0-evening", "league": "E0", "date": "2026-12-28T20:15:00Z",
+            "home": "Hull City AFC", "away": "Leeds United FC", "status": "TIMED",
+        }
+        data = {"matches": [p1_match, e0_match]}
+        cache = {
+            "quotaDate": "2026-12-28",
+            "calls": [
+                {"league": "P1", "status": "success", "matchesUpdated": 1},
+                {"league": "E0", "status": "success", "matchesUpdated": 1},
+            ],
+            "creditsUsed": 4,
+        }
+        payload_event = {
+            **OddsSyncTests().event(),
+            "commence_time": "2026-12-28T19:30:00Z",
+        }
+        calls = []
+
+        def fetcher(sport):
+            calls.append(sport)
+            return [payload_event], {
+                "x-requests-last": "2",
+                "x-requests-remaining": "494",
+                "x-requests-used": "6",
+            }
+
+        updated, next_cache = sync_odds.run(data, cache, now, fetcher)
+        self.assertEqual(calls, ["soccer_portugal_primeira_liga"])
+        self.assertEqual(len(next_cache["calls"]), 3)
+        self.assertEqual(next_cache["calls"][-1]["slot"], "evening-refresh")
+        self.assertEqual(next_cache["calls"][-1]["league"], "P1")
+        self.assertEqual(next_cache["calls"][-1]["matchesUpdated"], 1)

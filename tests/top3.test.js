@@ -155,3 +155,65 @@ assert.ok(
 assert.ok(tiredFallback.some(x => x.reason.includes("Fadiga:")),
   "o ajuste de fadiga no fallback é explicitado");
 global.FutLabCalendarMatches = [];
+
+
+// Betclic is the execution price for EV/TOP 3; market average is used only when Betclic lacks a market.
+const betclicOddsMatch = {
+  id: "betclic-priority",
+  home: "Casa Teste Odds",
+  away: "Fora Teste Odds",
+  odds: {
+    source: "The Odds API",
+    updatedAt: new Date().toISOString(),
+    bookmakers: [
+      { key: "pinnacle", title: "Pinnacle", markets: {
+        h2h: { outcomes: [
+          { name: "Casa Teste Odds", price: 3.2 },
+          { name: "Draw", price: 3.4 },
+          { name: "Fora Teste Odds", price: 2.3 }
+        ]},
+        totals: { outcomes: [
+          { name: "Over", point: 2.5, price: 1.9 },
+          { name: "Under", point: 2.5, price: 2.0 }
+        ]}
+      }},
+      { key: "betclic_fr", title: "Betclic FR", markets: {
+        h2h: { outcomes: [
+          { name: "Casa Teste Odds", price: 2.8 },
+          { name: "Draw", price: 3.2 },
+          { name: "Fora Teste Odds", price: 2.9 }
+        ]}
+      }},
+      { key: "betclic_pt", title: "Betclic", markets: {
+        h2h: { outcomes: [
+          { name: "Casa Teste Odds", price: 2.4 },
+          { name: "Draw", price: 3.0 },
+          { name: "Fora Teste Odds", price: 3.2 }
+        ]}
+      }},
+      { key: "book-b", title: "Book B", markets: {
+        totals: { outcomes: [
+          { name: "Over", point: 2.5, price: 2.1 },
+          { name: "Under", point: 2.5, price: 1.8 }
+        ]}
+      }}
+    ]
+  }
+};
+const betclicOddsSummary = window.FutLabOddsForMatch(betclicOddsMatch);
+const betclicHome = betclicOddsSummary.h2h.find(x => x.key === "home");
+assert.equal(betclicHome.price, 2.4, "a cotação Betclic PT tem prioridade sobre a melhor odd de outras casas");
+assert.equal(betclicHome.bookmaker, "Betclic", "a casa apresentada é Betclic");
+assert.equal(betclicHome.priceSource, "Betclic", "a origem da cotação é Betclic");
+const betclicResultQuote = window.FutLabOddsForPick(betclicOddsMatch, {
+  market: "Resultado", label: "Vitória de Casa Teste Odds", prob: 55
+});
+assert.equal(betclicResultQuote.price, 2.4, "o EV usa a cotação Betclic");
+assert.ok(Math.abs(betclicResultQuote.ev - 32) < 0.001, "o EV é calculado com a odd Betclic, sem alterar a probabilidade do modelo");
+const marketFallbackQuote = window.FutLabOddsForPick(betclicOddsMatch, {
+  market: "Golos", label: "Mais de 2,5 golos", prob: 60
+});
+assert.equal(marketFallbackQuote.price, 2.0, "sem mercado de golos Betclic, usa a média das odds disponíveis");
+assert.equal(marketFallbackQuote.bookmaker, "Média do mercado", "o fallback identifica claramente a média do mercado");
+assert.equal(marketFallbackQuote.priceSource, "market-average", "o fallback fica identificável na estrutura");
+console.log("BETCLIC ODDS PRIORITY TESTS: PASS");

@@ -11,7 +11,8 @@ on:
       - "scripts/merge_live_publish.py"
       - ".github/workflows/live-scores.yml"
   schedule:
-    # GitHub Actions não permite intervalos inferiores a 5 minutos.
+    # Inclui os checkpoints T−40/T−15 (19:15 e 19:20 antes de um jogo às 19:30).
+    # O script só consome quota nos jogos acompanhados e só consulta live após o pontapé de saída.
     - cron: "*/5 * * * *"
 permissions:
   contents: write

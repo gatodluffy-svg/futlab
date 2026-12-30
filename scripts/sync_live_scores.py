@@ -43,8 +43,8 @@ NOW = datetime.datetime.now(UTC)
 TODAY = NOW.date().isoformat()
 LIVE_WINDOW_SECONDS = 3 * 60 * 60
 LINEUP_LOOKAHEAD_SECONDS = 40 * 60
-INJURIES_WINDOWS_UTC = ((11 * 60 + 30, 12 * 60 + 30), (16 * 60 + 30, 17 * 60 + 30))
-LIVE_KICKOFF_LEAD_SECONDS = 10 * 60
+INJURIES_LOOKAHEAD_MIN_SECONDS = 5 * 60
+INJURIES_LOOKAHEAD_MAX_SECONDS = 15 * 60
 API_LEAGUE_BY_CODE = {"P1": 94, "E0": 39, "SP1": 140, "I1": 135, "D1": 78, "F1": 61}
 MAX_IDS_PER_REQUEST = 20
 MAX_REQUESTS_PER_RUN = 8
@@ -269,89 +269,46 @@ def map_fixtures(window):
     return fixture_map
 
 
-def injury_query_slot(now=None):
-    """Return the active daily snapshot slot (midday or late afternoon, UTC)."""
+def injury_query_slot(now=None, data=None, fetched_slots=None):
+    """Return a daily snapshot slot only 5–15 minutes before a real monitored kickoff."""
     now = now or NOW
-    minute = now.hour * 60 + now.minute
-    for index, (start, end) in enumerate(INJURIES_WINDOWS_UTC, start=1):
-        if start <= minute <= end:
-            return str(index)
-    return None
+    fetched_slots = fetched_slots if isinstance(fetched_slots, list) else []
+    if len(fetched_slots) >= CATEGORY_LIMITS.get("injuries", 0):
+        return None
+
+    today = now.astimezone(LISBON).date().isoformat()
+    eligible = []
+    for match in (data or {}).get("matches") or []:
+        if match.get("league") not in API_LEAGUE_BY_CODE:
+            continue
+        if local_date(match.get("date")) != today:
+            continue
+        status = str(match.get("status") or "").upper()
+        if status in {"FINISHED", "AWARDED", "CANCELLED", "CANCELED", "POSTPONED", "SUSPENDED"}:
+            continue
+        kickoff = parse_dt(match.get("date"))
+        if not kickoff:
+            continue
+        delta = (kickoff - now).total_seconds()
+        if INJURIES_LOOKAHEAD_MIN_SECONDS <= delta <= INJURIES_LOOKAHEAD_MAX_SECONDS:
+            eligible.append(delta)
+
+    if not eligible:
+        return None
+    return str(len(fetched_slots) + 1)
 
 
-def injury_query_window(now=None):
-    return injury_query_slot(now) is not None
+def injury_query_window(now=None, data=None, fetched_slots=None):
+    return injury_query_slot(now, data, fetched_slots) is not None
 
 
 def fetch_daily_injuries(data, window=None):
-    """Fetch up to two date-wide injury snapshots, one in each fixed UTC window."""
-    slot = injury_query_slot(NOW)
-    if slot is None:
-        print("Consulta de ausências fora das janelas 11:30–12:30 e 16:30–17:30 UTC; sem pedido.")
-        return 0
+    """Fetch up to two date-wide injury snapshots at real T−15 pre-match checkpoints."""
     fetched_slots = cache.setdefault("injuriesFetchedSlots", [])
-    if slot in fetched_slots:
-        print(f"Consulta de ausências da janela {slot} já consumida hoje.")
+    slot = injury_query_slot(NOW, data, fetched_slots)
+    if slot is None:
+        print("Consulta de ausências fora dos checkpoints T−15 de jogos acompanhados; sem pedido.")
         return 0
-    if int(cache.get("requestCounts", {}).get("injuries", 0) or 0) >= CATEGORY_LIMITS.get("injuries", 0):
-        print("Limite diário de consultas de ausências já consumido; cache preservada.")
-        return 0
-
-    query_date = NOW.astimezone(LISBON).date().isoformat()
-    try:
-        response = request_json(
-            "injuries",
-            {"date": query_date, "timezone": "Europe/Lisbon"},
-            bucket="injuries",
-        )
-    except BudgetExhausted as error:
-        print("Consulta de ausências adiada:", error)
-        return 0
-    except Exception as error:
-        print("Falha ao consultar ausências API-Football:", str(error)[:180])
-        return 0
-
-    rows = [
-        row for row in response or []
-        if (row.get("league") or {}).get("id") in LEAGUE_IDS
-        and (row.get("fixture") or {}).get("id") is not None
-    ]
-    cache["injuriesByFixture"] = normalize_injuries(rows)
-    match_map = cache.setdefault("injuriesMatchMap", {})
-    mapped = 0
-    for row in rows:
-        fixture = row.get("fixture") or {}
-        league_id = (row.get("league") or {}).get("id")
-        api_team = (row.get("team") or {}).get("name")
-        fixture_id = fixture.get("id")
-        fixture_day = local_date(fixture.get("date"))
-        if not api_team or fixture_day != query_date:
-            continue
-        for match in data.get("matches") or []:
-            if local_date(match.get("date")) != query_date:
-                continue
-            if API_LEAGUE_BY_CODE.get(match.get("league")) != league_id:
-                continue
-            if not (same_team(api_team, match.get("home")) or same_team(api_team, match.get("away"))):
-                continue
-            key = str(match.get("id"))
-            if key not in match_map:
-                mapped += 1
-            match_map[key] = {"fixtureId": fixture_id, "date": fixture.get("date"), "leagueId": league_id}
-            break
-
-    fetched_slots.append(slot)
-    cache["injuriesFetchedDate"] = TODAY
-    cache["injuriesForDate"] = query_date
-    cache["injuriesFetchedAt"] = NOW.isoformat()
-    count = sum(len(items) for items in cache["injuriesByFixture"].values())
-    print(
-        f"Ausências API-Football: {count} jogadores em "
-        f"{len(cache['injuriesByFixture'])} jogos · {mapped} jogos FutLab associados "
-        f"({query_date}) · consulta diária {slot}/2."
-    )
-    return count
-
 def attach_cached_injuries(data):
     """Attach the cached date-wide injury snapshot when a fixture has been mapped."""
     query_date = cache.get("injuriesForDate")
@@ -494,9 +451,11 @@ def fetch_pre_match_lineups(window, data):
 def live_matches(window):
     selected = []
     for match, start, delta in window:
-        if delta > LIVE_KICKOFF_LEAD_SECONDS:
+        if delta > 0:
             continue
-        if str(match.get("status") or "").upper() in {"FINISHED", "AWARDED"}:
+        if str(match.get("status") or "").upper() in {
+            "FINISHED", "AWARDED", "CANCELLED", "CANCELED", "POSTPONED", "SUSPENDED"
+        }:
             continue
         old_status = str((match.get("live") or {}).get("status") or "").upper()
         if old_status in FINISHED_STATUSES:
@@ -784,10 +743,9 @@ def main():
         raise SystemExit("data.json não contém uma lista de jogos válida.")
 
     initialize_cache()
-    stale_finalized = reconcile_stale_results(data)
-    injuries_updated = 0
     window = match_window(data)
-    # The daily injury snapshot runs in the morning even when no match is near T-40.
+    # Reconciliation and injury snapshots are gated by real match windows.
+    stale_finalized = reconcile_stale_results(data) if window else 0
     injuries_updated = fetch_daily_injuries(data)
     attach_cached_injuries(data)
     if not window:
