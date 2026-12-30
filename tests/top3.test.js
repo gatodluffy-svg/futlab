@@ -217,3 +217,44 @@ assert.equal(marketFallbackQuote.price, 2.0, "sem mercado de golos Betclic, usa 
 assert.equal(marketFallbackQuote.bookmaker, "Média do mercado", "o fallback identifica claramente a média do mercado");
 assert.equal(marketFallbackQuote.priceSource, "market-average", "o fallback fica identificável na estrutura");
 console.log("BETCLIC ODDS PRIORITY TESTS: PASS");
+
+
+// A partial Betclic market is treated as not yet open: use the non-Betclic market average as a whole.
+const partialBetclicMatch = {
+  id: "betclic-partial",
+  home: "Casa Parcial",
+  away: "Fora Parcial",
+  odds: {
+    source: "The Odds API",
+    bookmakers: [
+      { key: "betclic_pt", title: "Betclic PT", markets: {
+        h2h: { outcomes: [
+          { name: "Casa Parcial", price: 2.1 },
+          { name: "Fora Parcial", price: 3.1 }
+        ]}
+      }},
+      { key: "pinnacle", title: "Pinnacle", markets: {
+        h2h: { outcomes: [
+          { name: "Casa Parcial", price: 3.2 },
+          { name: "Draw", price: 3.4 },
+          { name: "Fora Parcial", price: 2.3 }
+        ]}
+      }},
+      { key: "winamax_fr", title: "Winamax", markets: {
+        h2h: { outcomes: [
+          { name: "Casa Parcial", price: 2.8 },
+          { name: "Draw", price: 3.2 },
+          { name: "Fora Parcial", price: 2.9 }
+        ]}
+      }}
+    ]
+  }
+};
+const partialFallback = window.FutLabOddsForMatch(partialBetclicMatch);
+assert.equal(partialFallback.h2h.find(x => x.key === "home").price, 3.0,
+  "um h2h parcial da Betclic não deve ser misturado; usa a média do mercado completo");
+assert.equal(partialFallback.h2h.find(x => x.key === "home").bookmaker, "Média do mercado",
+  "o fallback é identificado quando a Betclic ainda não disponibiliza o mercado completo");
+assert.equal(partialFallback.h2h.find(x => x.key === "home").priceSource, "market-average",
+  "o fallback de mercado fica explícito na cotação");
+console.log("BETCLIC PARTIAL MARKET FALLBACK TESTS: PASS");

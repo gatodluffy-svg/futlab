@@ -258,20 +258,57 @@ function betclicBookPriority(book){
  if(key==="betclic_fr")return 2;
  return key.includes("betclic")||title.includes("betclic")?3:Infinity;
 }
+function h2hMarket(book,match){
+ const market=book.markets&&book.markets.h2h;if(!market)return null;
+ const raw={};
+ for(const outcome of market.outcomes||[]){
+  const price=Number(outcome.price);if(!Number.isFinite(price)||price<=1)continue;
+  if(norm(outcome.name)===norm(match.home))raw.home=price;
+  else if(norm(outcome.name)===norm(match.away))raw.away=price;
+  else if(String(outcome.name||"").toLowerCase()==="draw")raw.draw=price;
+ }
+ const keys=["home","draw","away"];
+ if(!keys.every(k=>raw[k]>1))return null;
+ const inv=keys.reduce((sum,k)=>sum+1/raw[k],0),fair={};
+ keys.forEach(k=>fair[k]=(1/raw[k])/inv*100);
+ return {raw,fair};
+}
+function totalsMarket(book){
+ const market=book.markets&&book.markets.totals;if(!market)return null;
+ const raw={};
+ for(const outcome of market.outcomes||[]){
+  const price=Number(outcome.price);
+  if(!Number.isFinite(price)||price<=1||Math.abs(Number(outcome.point)-2.5)>.001)continue;
+  const key=String(outcome.name||"").toLowerCase();
+  if(key==="over")raw.over=price;if(key==="under")raw.under=price;
+ }
+ if(!(raw.over>1&&raw.under>1))return null;
+ const inv=1/raw.over+1/raw.under;
+ return {raw,fair:{over:(1/raw.over)/inv*100,under:(1/raw.under)/inv*100}};
+}
 function oddsSummary(match){
  const books=match&&match.odds&&Array.isArray(match.odds.bookmakers)?match.odds.bookmakers:[];
  if(!books.length)return null;
  const hKeys=["home","draw","away"],tKeys=["over","under"];
- const betclicH=Object.fromEntries(hKeys.map(k=>[k,{price:null,priority:Infinity,updatedAt:0,bookmaker:"Betclic"}]));
- const betclicT=Object.fromEntries(tKeys.map(k=>[k,{price:null,priority:Infinity,updatedAt:0,bookmaker:"Betclic"}]));
+ const betclicBooks=books.map((book,index)=>({book,index,priority:betclicBookPriority(book),updated:Date.parse(book.lastUpdate||"")||0}))
+  .filter(x=>Number.isFinite(x.priority))
+  .sort((a,b)=>a.priority-b.priority||b.updated-a.updated||a.index-b.index);
+ let betclicH2H=null,betclicTotals=null;
+ for(const entry of betclicBooks){
+  if(!betclicH2H){
+   const market=h2hMarket(entry.book,match);
+   if(market)betclicH2H={...market,bookmaker:entry.book.title||entry.book.key||"Betclic"};
+  }
+  if(!betclicTotals){
+   const market=totalsMarket(entry.book);
+   if(market)betclicTotals={...market,bookmaker:entry.book.title||entry.book.key||"Betclic"};
+  }
+  if(betclicH2H&&betclicTotals)break;
+ }
  const marketH=Object.fromEntries(hKeys.map(k=>[k,[]])),marketT=Object.fromEntries(tKeys.map(k=>[k,[]]));
  const marketHfair=Object.fromEntries(hKeys.map(k=>[k,[]])),marketTfair=Object.fromEntries(tKeys.map(k=>[k,[]]));
- let betclicHfair={priority:Infinity,updatedAt:0,values:null};
- let betclicTfair={priority:Infinity,updatedAt:0,values:null};
  for(const book of books){
-  const priority=betclicBookPriority(book),isBetclic=Number.isFinite(priority);
-  const bookName=book.title||book.key||(isBetclic?"Betclic":"Casa");
-  const bookUpdated=Date.parse(book.lastUpdate||"")||0;
+  if(Number.isFinite(betclicBookPriority(book)))continue;
   const hMarket=book.markets&&book.markets.h2h;
   if(hMarket){
    const raw={};
@@ -281,21 +318,10 @@ function oddsSummary(match){
     else if(norm(outcome.name)===norm(match.away))raw.away=price;
     else if(String(outcome.name||"").toLowerCase()==="draw")raw.draw=price;
    }
-   for(const key of hKeys){
-    if(!(raw[key]>1))continue;
-    if(isBetclic){
-     const current=betclicH[key];
-     if(priority<current.priority||(priority===current.priority&&bookUpdated>current.updatedAt))
-      betclicH[key]={price:raw[key],priority,updatedAt:bookUpdated,bookmaker:bookName};
-    }else marketH[key].push(raw[key]);
-   }
+   for(const key of hKeys)if(raw[key]>1)marketH[key].push(raw[key]);
    if(hKeys.every(k=>raw[k]>1)){
-    const inv=hKeys.reduce((sum,k)=>sum+1/raw[k],0),fair={};
-    hKeys.forEach(k=>fair[k]=(1/raw[k])/inv*100);
-    if(isBetclic){
-     if(priority<betclicHfair.priority||(priority===betclicHfair.priority&&bookUpdated>betclicHfair.updatedAt))
-      betclicHfair={priority,updatedAt:bookUpdated,values:fair};
-    }else hKeys.forEach(k=>marketHfair[k].push(fair[k]));
+    const inv=hKeys.reduce((sum,k)=>sum+1/raw[k],0);
+    hKeys.forEach(k=>marketHfair[k].push((1/raw[k])/inv*100));
    }
   }
   const tMarket=book.markets&&book.markets.totals;
@@ -304,43 +330,38 @@ function oddsSummary(match){
    for(const outcome of tMarket.outcomes||[]){
     const price=Number(outcome.price);
     if(!Number.isFinite(price)||price<=1||Math.abs(Number(outcome.point)-2.5)>.001)continue;
-    const k=String(outcome.name||"").toLowerCase();
-    if(k==="over")raw.over=price;if(k==="under")raw.under=price;
+    const key=String(outcome.name||"").toLowerCase();
+    if(key==="over")raw.over=price;if(key==="under")raw.under=price;
    }
-   for(const key of tKeys){
-    if(!(raw[key]>1))continue;
-    if(isBetclic){
-     const current=betclicT[key];
-     if(priority<current.priority||(priority===current.priority&&bookUpdated>current.updatedAt))
-      betclicT[key]={price:raw[key],priority,updatedAt:bookUpdated,bookmaker:bookName};
-    }else marketT[key].push(raw[key]);
-   }
+   for(const key of tKeys)if(raw[key]>1)marketT[key].push(raw[key]);
    if(tKeys.every(k=>raw[k]>1)){
-    const inv=tKeys.reduce((sum,k)=>sum+1/raw[k],0),fair={};
-    tKeys.forEach(k=>fair[k]=(1/raw[k])/inv*100);
-    if(isBetclic){
-     if(priority<betclicTfair.priority||(priority===betclicTfair.priority&&bookUpdated>betclicTfair.updatedAt))
-      betclicTfair={priority,updatedAt:bookUpdated,values:fair};
-    }else tKeys.forEach(k=>marketTfair[k].push(fair[k]));
+    const inv=tKeys.reduce((sum,k)=>sum+1/raw[k],0);
+    tKeys.forEach(k=>marketTfair[k].push((1/raw[k])/inv*100));
    }
   }
  }
- const resolved=(key,primary,market)=>{
-  if(primary[key].price>1)return {price:primary[key].price,bookmaker:primary[key].bookmaker,priceSource:"Betclic"};
-  const fallback=average(market[key]);
-  return fallback>1?{price:fallback,bookmaker:"Média do mercado",priceSource:"market-average"}:
-   {price:0,bookmaker:"",priceSource:null};
- };
- const h2h=hKeys.map((key,i)=>({
-  key,label:i===0?match.home:i===1?"Empate":match.away,
-  ...resolved(key,betclicH,marketH),
-  fair:betclicHfair.values?betclicHfair.values[key]:average(marketHfair[key])
- }));
- const totals=tKeys.map((key,i)=>({
-  key,label:i===0?"Mais de 2,5":"Menos de 2,5",
-  ...resolved(key,betclicT,marketT),
-  fair:betclicTfair.values?betclicTfair.values[key]:average(marketTfair[key])
- })).filter(x=>x.price>1);
+ const h2h=hKeys.map((key,i)=>{
+  const primary=betclicH2H&&betclicH2H.raw[key]>1;
+  const price=primary?betclicH2H.raw[key]:average(marketH[key]);
+  return {
+   key,label:i===0?match.home:i===1?"Empate":match.away,
+   price:price>1?price:0,
+   bookmaker:primary?betclicH2H.bookmaker:(price>1?"Média do mercado":""),
+   priceSource:primary?"Betclic":(price>1?"market-average":null),
+   fair:betclicH2H?betclicH2H.fair[key]:average(marketHfair[key])
+  };
+ });
+ const totals=tKeys.map((key,i)=>{
+  const primary=betclicTotals&&betclicTotals.raw[key]>1;
+  const price=primary?betclicTotals.raw[key]:average(marketT[key]);
+  return {
+   key,label:i===0?"Mais de 2,5":"Menos de 2,5",
+   price:price>1?price:0,
+   bookmaker:primary?betclicTotals.bookmaker:(price>1?"Média do mercado":""),
+   priceSource:primary?"Betclic":(price>1?"market-average":null),
+   fair:betclicTotals?betclicTotals.fair[key]:average(marketTfair[key])
+  };
+ }).filter(x=>x.price>1);
  return {source:match.odds.source||"The Odds API",updatedAt:match.odds.updatedAt,bookmakers:books.length,
   h2h:h2h.some(x=>x.price>1)?h2h:[],totals};
 }
