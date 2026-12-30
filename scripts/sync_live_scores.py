@@ -309,6 +309,68 @@ def fetch_daily_injuries(data, window=None):
     if slot is None:
         print("Consulta de ausências fora dos checkpoints T−15 de jogos acompanhados; sem pedido.")
         return 0
+    if slot in fetched_slots:
+        print(f"Consulta de ausências da janela {slot} já consumida hoje.")
+        return 0
+    if int(cache.get("requestCounts", {}).get("injuries", 0) or 0) >= CATEGORY_LIMITS.get("injuries", 0):
+        print("Limite diário de consultas de ausências já consumido; cache preservada.")
+        return 0
+
+    query_date = NOW.astimezone(LISBON).date().isoformat()
+    try:
+        response = request_json(
+            "injuries",
+            {"date": query_date, "timezone": "Europe/Lisbon"},
+            bucket="injuries",
+        )
+    except BudgetExhausted as error:
+        print("Consulta de ausências adiada:", error)
+        return 0
+    except Exception as error:
+        print("Falha ao consultar ausências API-Football:", str(error)[:180])
+        return 0
+
+    rows = [
+        row for row in response or []
+        if (row.get("league") or {}).get("id") in LEAGUE_IDS
+        and (row.get("fixture") or {}).get("id") is not None
+    ]
+    cache["injuriesByFixture"] = normalize_injuries(rows)
+    match_map = cache.setdefault("injuriesMatchMap", {})
+    mapped = 0
+    for row in rows:
+        fixture = row.get("fixture") or {}
+        league_id = (row.get("league") or {}).get("id")
+        api_team = (row.get("team") or {}).get("name")
+        fixture_id = fixture.get("id")
+        fixture_day = local_date(fixture.get("date"))
+        if not api_team or fixture_day != query_date:
+            continue
+        for match in data.get("matches") or []:
+            if local_date(match.get("date")) != query_date:
+                continue
+            if API_LEAGUE_BY_CODE.get(match.get("league")) != league_id:
+                continue
+            if not (same_team(api_team, match.get("home")) or same_team(api_team, match.get("away"))):
+                continue
+            key = str(match.get("id"))
+            if key not in match_map:
+                mapped += 1
+            match_map[key] = {"fixtureId": fixture_id, "date": fixture.get("date"), "leagueId": league_id}
+            break
+
+    fetched_slots.append(slot)
+    cache["injuriesFetchedDate"] = TODAY
+    cache["injuriesForDate"] = query_date
+    cache["injuriesFetchedAt"] = NOW.isoformat()
+    count = sum(len(items) for items in cache["injuriesByFixture"].values())
+    print(
+        f"Ausências API-Football: {count} jogadores em "
+        f"{len(cache['injuriesByFixture'])} jogos · {mapped} jogos FutLab associados "
+        f"({query_date}) · consulta diária {slot}/2."
+    )
+    return count
+
 def attach_cached_injuries(data):
     """Attach the cached date-wide injury snapshot when a fixture has been mapped."""
     query_date = cache.get("injuriesForDate")
