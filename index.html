@@ -265,33 +265,16 @@ var Ea=({list:t,showBets:a=false})=>(0,R.jsx)("div",{className:"grid",children:t
    ]})
   ]}),
   (0,b.jsxs)("details",{className:"card mc-extra-details",children:[
-   (0,b.jsx)("summary",{children:"Ver detalhes extra / estatísticas secundárias"}),
+   (0,b.jsx)("summary",{children:"Ver classificação e últimos jogos"}),
    (0,b.jsxs)("div",{className:"mc-extra-grid",children:[
     (0,b.jsxs)("section",{className:"card",children:[
-     (0,b.jsx)("h2",{children:"Pontos fortes e fracos"}),
-     f.map((r,y)=>(0,b.jsxs)("div",{children:[(0,b.jsx)("h3",{children:r}),(0,b.jsx)(C1,{games:d[y].slice(-20),team:r,home:y===0,league:e.leagueBefore(o.league,v).slice(-300)})]},r))
-    ]}),
-    N.length&&(0,b.jsxs)("section",{className:"card",children:[
-     (0,b.jsx)("h2",{children:"Confrontos diretos"}),(0,b.jsx)(Sc,{games:N})
-    ]}),
-    (0,b.jsxs)("section",{className:"card",children:[
-     (0,b.jsx)("h2",{children:"Classificação completa"}),(0,b.jsx)(Hf,{rows:p,mark:f,full:!0}),
+     (0,b.jsx)("h2",{children:"Classificação"}),
+     (0,b.jsx)(Hf,{rows:p,mark:f,full:!0}),
      (0,b.jsx)("p",{className:"muted small",children:"Calculada com os resultados carregados antes deste dia. Não considera penalizações nem os desempates próprios de cada liga."})
     ]}),
     ...f.map((r,y)=>(0,b.jsxs)("section",{className:"card",children:[
-     (0,b.jsxs)("h2",{children:["Últimos resultados detalhados · ",r]}),(0,b.jsx)(Sc,{games:d[y].slice(-8).reverse(),team:r})
-    ]},r)),
-    s&&(0,b.jsxs)("section",{className:"card",children:[
-     (0,b.jsx)("h2",{children:"Mapa de resultados (%)"}),
-     (0,b.jsxs)("div",{className:"heat",role:"img","aria-label":"Probabilidade de cada resultado até 5 golos",children:[
-      (0,b.jsx)("span",{}),[0,1,2,3,4,5].map(y=>(0,b.jsx)("b",{children:y},y)),
-      [0,1,2,3,4,5].map(y=>(0,b.jsxs)(Uf.default.Fragment,{children:[
-       (0,b.jsx)("b",{children:y}),
-       [0,1,2,3,4,5].map(x=>(0,b.jsx)("span",{style:{background:"rgba(40,100,216,"+(s.matrix[y][x]/s.topScores[0].p*.75+.04)+")"},children:Math.round(s.matrix[y][x]*100)},x))
-      ]},y))
-     ]}),
-     (0,b.jsxs)("p",{className:"muted small",children:["Linhas: golos de ",o.home,". Colunas: golos de ",o.away,"."]})
-    ]})
+     (0,b.jsxs)("h2",{children:["Últimos resultados · ",r]}),(0,b.jsx)(Sc,{games:d[y].slice(-8).reverse(),team:r})
+    ]},r))
    ]})
   ]})
  ]});
@@ -319,8 +302,6 @@ var D1=t=>{let a=new Date(t);return new Date(Date.UTC(a.getUTCMonth()>=6?a.getUT
     (0,b.jsx)(bc,{label:"Resultado exato mais provável",value:`${u.h}-${u.a}`,sub:`${(u.p*100).toFixed(1)}% de probabilidade`}),
     (0,b.jsx)(bc,{label:"Incerteza",value:a.uncertainty,sub:"Quão equilibrado é o jogo"})
    ]}),
-   (0,b.jsx)("h3",{children:"Porquê estas probabilidades"}),
-   (0,b.jsx)("ul",{children:yc(e,t,a).map(s=>(0,b.jsx)("li",{children:s},s))}),
    (0,b.jsx)("h3",{children:"Quanto confiar"}),
    (0,b.jsxs)("ul",{children:[
     (0,b.jsxs)("li",{children:["Qualidade dos dados: ",(0,b.jsx)("strong",{children:a.quality}),". ",a.qualityNotes.join("; "),"."]}),
