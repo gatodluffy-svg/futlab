@@ -170,10 +170,13 @@ function lineupImpact(data,match){
  return {homeCount:hx.length,awayCount:ax.length,home:h,away:a,usable,modifier};
 }
 function valueCard(wrap,match,data){
+ const odds=match.odds;
+ const hasQuotes=!!odds&&Array.isArray(odds.bookmakers)&&odds.bookmakers.some(book=>book&&book.markets&&Object.values(book.markets).some(market=>market&&Array.isArray(market.outcomes)&&market.outcomes.some(outcome=>Number.isFinite(Number(outcome.price))&&Number(outcome.price)>1)));
+ if(!hasQuotes)return;
  const card=el("section","mc-card");card.append(el("h2","","Odds e análise de valor"));
  const status=String(match.status||"").toUpperCase(),liveStatus=String((match.live||{}).status||"").toUpperCase();
  const kickoff=Date.parse(match.date),started=Number.isFinite(kickoff)&&kickoff<=Date.now()||ACTIVE.includes(liveStatus)||["HT","BT"].includes(liveStatus);
- const odds=match.odds,model=formModel(data,match),lineup=lineupImpact(data,match),main=window.__FLpred?window.__FLpred(match):null;
+ const model=formModel(data,match),lineup=lineupImpact(data,match),main=window.__FLpred?window.__FLpred(match):null;
  if(started||["FINISHED","AWARDED"].includes(status)){
   card.append(el("p","mc-muted","Análise de valor pré-jogo indisponível: a partida já começou ou terminou."));
   wrap.append(card);return;
@@ -234,6 +237,8 @@ function render(m,data){
  styles();const hero=document.querySelector(".hero");if(!hero)return;document.getElementById(ID)?.remove();
  const wrap=el("div","mc-wrap");wrap.id=ID;const live=m.live||{},liveStatus=String(live.status||"").toUpperCase(),matchStatus=String(m.status||"").toUpperCase(),info=state(live,Date.now(),m.status,m.date);
  const started=ACTIVE.includes(liveStatus)||FINISHED.includes(liveStatus)||["HT","BT","SUSP","INT"].includes(liveStatus)||["IN_PLAY","PAUSED","FINISHED","AWARDED"].includes(matchStatus);
+ const showScore=ACTIVE.includes(liveStatus)||["HT","BT"].includes(liveStatus)||FINISHED.includes(liveStatus)||["FINISHED","AWARDED"].includes(matchStatus)||info.autoFinal;
+ if(showScore){
  const score=el("section","mc-card"),top=el("div","mc-score");
  top.append(el("span","mc-live "+(info.mode==="break"?"mc-break":info.mode==="final"?"mc-final":""),info.label),el("span","mc-clock",info.clock));score.append(top);
  const teams=el("div","mc-teams"),finished=["FINISHED","AWARDED"].includes(matchStatus)||FINISHED.includes(liveStatus);
@@ -241,6 +246,7 @@ function render(m,data){
  teams.append(el("div","mc-team",m.home),el("div","mc-scoreline",hs!=null&&as!=null?hs+" – "+as:"vs"),el("div","mc-team",m.away));
  score.append(teams,el("p","mc-meta",info.autoFinal?"Final automático após 2h30 sem feed atualizado · resultado ainda não confirmado pela fonte.":"Feed "+(live.updatedAt?new Date(live.updatedAt).toLocaleTimeString("pt-PT",{hour:"2-digit",minute:"2-digit"}):"sem hora confirmada")+" · relógio indicativo entre sincronizações."));
  wrap.append(score);
+ }
 
  const eventRows=Array.isArray(live.events)?live.events:[];
  if(started&&eventRows.length){const ev=el("section","mc-card");ev.append(el("h2","","Eventos do jogo"));const list=el("div","mc-events");events(list,eventRows,m);ev.append(list);wrap.append(ev);}
@@ -254,10 +260,7 @@ function render(m,data){
   const card=el("section","mc-card");card.append(el("h2","","Estatísticas"));const grid=el("div","mc-stats");
   const names={possession:"Posse de bola",shotsTotal:"Remates",shotsOnTarget:"Remates à baliza",corners:"Cantos",yellowCards:"Amarelos",redCards:"Vermelhos"};
   Object.keys(names).forEach(key=>{const home=stats.find(row=>row.team===m.home),away=stats.find(row=>row.team===m.away);if(!home||!away||(home[key]==null&&away[key]==null))return;const cell=el("div","mc-stat");cell.append(el("b","",(home[key]==null?"—":home[key])+" – "+(away[key]==null?"—":away[key])),el("span","",names[key]));grid.append(cell);});
-  if(grid.childElementCount){
-    const details=el("details","mc-card mc-extra-details"),summary=el("summary","","Ver estatísticas secundárias do jogo");
-    details.append(summary,grid);wrap.append(details);
-   }
+   if(grid.childElementCount){card.append(grid);wrap.append(card);}
  }
 
  const absences=(Array.isArray(m.absences)?m.absences:[]).filter(item=>item&&item.player&&(item.reason||item.type));
