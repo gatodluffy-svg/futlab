@@ -258,3 +258,17 @@ assert.equal(partialFallback.h2h.find(x => x.key === "home").bookmaker, "Média 
 assert.equal(partialFallback.h2h.find(x => x.key === "home").priceSource, "market-average",
   "o fallback de mercado fica explícito na cotação");
 console.log("BETCLIC PARTIAL MARKET FALLBACK TESTS: PASS");
+
+
+// Cup and European fixtures contribute to rest days even when the target is a league match.
+global.FutLabCalendarMatches = [
+  { id: "cup-last", league: "CUP", date: "2026-12-31T14:00:00Z", home: "Casa Teste", away: "Outra Equipa", status: "FINISHED", hg: 2, ag: 1 },
+  { id: "league-older", league: "L1", date: "2026-12-29T20:00:00Z", home: "Casa Teste", away: "Rival", status: "FINISHED", hg: 1, ag: 0 },
+  { id: "away-last", league: "CUP", date: "2026-12-27T20:00:00Z", home: "Outra", away: "Fora Teste", status: "FINISHED", hg: 0, ag: 1 }
+];
+const cupRestMatch = { id: "cup-rest-target", league: "L1", home: "Casa Teste", away: "Fora Teste", date: "2027-01-01T20:00:00Z" };
+assert.ok(Math.abs(window.FutLabRestDaysFromCalendar(cupRestMatch, "Casa Teste") - 1.25) < 0.001,
+  "dias de descanso usa a última partida oficial de qualquer competição, incluindo taças");
+assert.ok(Math.abs(window.FutLabRestDaysFromCalendar(cupRestMatch, "Fora Teste") - 5) < 0.001,
+  "a última partida conhecida de cada equipa continua a ser independente");
+console.log("CUP COMPETITION REST DAYS TESTS: PASS");

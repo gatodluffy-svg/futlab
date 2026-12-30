@@ -518,3 +518,91 @@ class FinalLivePublishTests(unittest.TestCase):
         result = merge_live_payload(snapshot, target)
         self.assertEqual(result, (1, 0, 0))
         self.assertEqual(target["matches"][0]["status"], "TIMED")
+
+
+class ApiFootballAllCompetitionsRestTests(unittest.TestCase):
+    def setUp(self):
+        import datetime
+        self.now = datetime.datetime(2026, 12, 30, 9, 0, tzinfo=datetime.timezone.utc)
+        self.old_now, self.old_today, self.old_cache = live_sync.NOW, live_sync.TODAY, live_sync.cache
+        live_sync.NOW = self.now
+        live_sync.TODAY = "2026-12-30"
+        live_sync.cache = {
+            "scheduleByDate": {},
+            "fixtureHistoryFetchedDate": None,
+            "fixtureHistoryRange": {},
+            "teamLastPlayed": {},
+            "recentFinishedFixtures": [],
+        }
+
+    def tearDown(self):
+        live_sync.NOW, live_sync.TODAY, live_sync.cache = self.old_now, self.old_today, self.old_cache
+
+    def test_one_seven_day_fixtures_request_collects_cup_history_and_keeps_live_mapping_leagues(self):
+        target = {
+            "id": "p1-match", "league": "P1",
+            "date": "2026-12-30T20:00:00Z",
+            "home": "Sporting Clube de Portugal", "away": "FC Porto", "status": "TIMED",
+        }
+        def row(fixture_id, date, status, league_id, home, away, home_goals=None, away_goals=None):
+            return {
+                "fixture": {"id": fixture_id, "date": date, "status": {"short": status}},
+                "league": {"id": league_id, "name": "Competition " + str(league_id)},
+                "teams": {"home": {"name": home}, "away": {"name": away}},
+                "goals": {"home": home_goals, "away": away_goals},
+            }
+        response = [
+            row(501, "2026-12-29T20:00:00Z", "FT", 2, "Sporting CP", "Benfica", 2, 1),
+            row(502, "2026-12-28T19:00:00Z", "FT", 3, "Porto", "Rangers", 1, 0),
+            row(503, "2026-12-30T20:00:00Z", "NS", 94, "Sporting", "Porto"),
+        ]
+        data = {"matches": [target]}
+        window = [(target, live_sync.parse_dt(target["date"]), 11 * 60 * 60)]
+        with patch.object(live_sync, "request_json", return_value=response) as request:
+            live_sync.fetch_schedules(window, data)
+            request.assert_called_once_with(
+                "fixtures",
+                {"from": "2026-12-24", "to": "2026-12-30", "timezone": "Europe/Lisbon"},
+                bucket="schedule",
+            )
+            live_sync.fetch_schedules(window, data)
+            request.assert_called_once()
+
+        self.assertEqual(
+            [x["fixture"]["id"] for x in live_sync.cache["scheduleByDate"]["2026-12-30"]],
+            [503],
+            "the live fixture mapper remains restricted to monitored league IDs",
+        )
+        self.assertEqual(len(data["apiFootballRecentFixtures"]), 2)
+        rest = data["apiFootballLastPlayedByMatch"]["p1-match"]
+        self.assertEqual(rest["home"][:10], "2026-12-29")
+        self.assertEqual(rest["away"][:10], "2026-12-28")
+        self.assertEqual(data["apiFootballRestRange"], {"from": "2026-12-24", "to": "2026-12-30"})
+
+    def test_calendar_merge_preserves_all_competition_rest_context(self):
+        target = {"matches": []}
+        source = {
+            "matches": [],
+            "apiFootballRestUpdatedAt": "2026-12-30T09:00:00+00:00",
+            "apiFootballRestRange": {"from": "2026-12-24", "to": "2026-12-30"},
+            "apiFootballRecentFixtures": [{"id": "api-cup-1", "leagueId": 2}],
+            "apiFootballLastPlayedByMatch": {"m1": {"home": "2026-12-29T20:00:00+00:00"}},
+        }
+        merge_live_data(target, source)
+        self.assertEqual(target["apiFootballRecentFixtures"], source["apiFootballRecentFixtures"])
+        self.assertEqual(target["apiFootballLastPlayedByMatch"], source["apiFootballLastPlayedByMatch"])
+        self.assertEqual(target["apiFootballRestRange"], source["apiFootballRestRange"])
+
+    def test_live_publish_merge_preserves_all_competition_rest_context(self):
+        snapshot = {
+            "matches": [],
+            "apiFootballRestUpdatedAt": "2026-12-30T09:00:00+00:00",
+            "apiFootballRestRange": {"from": "2026-12-24", "to": "2026-12-30"},
+            "apiFootballRecentFixtures": [{"id": "api-cup-2", "leagueId": 3}],
+            "apiFootballLastPlayedByMatch": {"m2": {"away": "2026-12-29T20:00:00+00:00"}},
+        }
+        latest = {"matches": []}
+        merge_live_payload(snapshot, latest)
+        self.assertEqual(latest["apiFootballRecentFixtures"], snapshot["apiFootballRecentFixtures"])
+        self.assertEqual(latest["apiFootballLastPlayedByMatch"], snapshot["apiFootballLastPlayedByMatch"])
+        self.assertEqual(latest["apiFootballRestRange"], snapshot["apiFootballRestRange"])
