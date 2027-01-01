@@ -1,1 +1,1 @@
-{"quotaDate":"2026-12-31","calls":[],"creditsUsed":0,"monthlyEstimate":null}
+{"quotaDate":"2027-01-01","calls":[{"league":"E0","sportKey":"soccer_epl","at":"2027-01-01T08:16:49.366247+00:00","status":"success","recovery":false,"slot":"league-rotation","credits":2,"remaining":498,"providerUsed":2,"matchesUpdated":1,"eventsReturned":20}],"creditsUsed":2,"monthlyEstimate":null}
