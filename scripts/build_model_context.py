@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build a compact public model context from Supabase history and Open-Meteo.
-A manual repository change to this file also refreshes aggregates after bot-authored backfill commits.
+A manual repository change to this file also refreshes aggregates after data refreshes and bot-authored backfills.
 
 The service-role key is used only in GitHub Actions. Only team-level aggregates and
 kickoff weather are published; raw Supabase rows and credentials are never written.
