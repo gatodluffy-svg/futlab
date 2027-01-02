@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "13 */6 * * *"
+  # Refresh on the next main push after a manual data refresh.
   push:
     branches:
       - main
